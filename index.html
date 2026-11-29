@@ -6,7 +6,7 @@
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>A股每日短线雷达与买卖点分析 - 2026年11月28日 00:54</title>
+    <title>A股每日短线雷达与买卖点分析 - 2026年11月29日 11:07</title>
     <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
@@ -27,16 +27,16 @@
                 <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-white">A股每日短线雷达 · 新手买卖时机导航</h1>
             </div>
             <div class="flex flex-wrap items-center gap-2 mt-2 text-xs text-slate-300">
-                <span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium">总资金: ¥21,000</span>
-                <span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium">适合股价: ¥3.5 ~ ¥35.0</span>
-                <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-medium">单笔仓位: 约 ¥5,000~¥6,000 (25%~28%)</span>
-                <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-medium">最多持仓: 2 只 (保留 40%+ 现金)</span>
+                <span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium font-mono">总资产: ¥21,000</span>
+                <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-medium font-mono">可用现金: ¥7,980</span>
+                <span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium">单笔仓位: 约 ¥7,980 (38%)</span>
+                <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-medium">最多持仓: 2 只</span>
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
             <div class="text-right mr-1">
                 <div class="text-xs text-slate-400">报告生成时间 (北京时间)</div>
-                <div id="report-time-label" class="text-sm font-bold text-amber-300 font-mono">2026年11月28日 00:54</div>
+                <div id="report-time-label" class="text-sm font-bold text-amber-300 font-mono">2026年11月29日 11:07</div>
             </div>
             <!-- 本地/云端智能一键重算按钮 -->
             <button id="btn-cloud-run" onclick="triggerCloudScan()" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 hover:from-red-500 hover:to-amber-500 text-white text-xs font-bold shadow-lg shadow-red-500/25 active:scale-95 transition cursor-pointer">
@@ -75,7 +75,7 @@
                     </div>
                 </div>
                 <div class="md:max-w-xl text-xs sm:text-sm text-slate-300 bg-slate-900/80 p-3.5 rounded-2xl border border-slate-700/40">
-                    <strong class="text-amber-400">【新手今日操作指南】：</strong>大盘处于多头进攻环境，热点轮动活跃。新手可按照策略在【建议买入区间】内分批低吸，总体仓位可保持在 5~7 成。
+                    <strong class="text-amber-400">【新手今日操作指南】：</strong>大盘处于多头进攻环境，热点轮动活跃。可按照策略在【建议买入区间】内分批低吸，总体仓位可保持在 5~7 成。
                 </div>
             </div>
 
@@ -250,7 +250,7 @@
                 <div class="bg-gradient-to-br from-slate-900/90 to-slate-950/90 rounded-xl p-3.5 border border-slate-700/80 space-y-2.5">
                     <div class="text-xs font-bold text-slate-200 flex items-center justify-between">
                         <span class="flex items-center gap-1"><span>🎯</span>新手实战买卖操作执行单</span>
-                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">2.0:1</strong></span>
+                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">1.9:1</strong></span>
                     </div>
                     
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
@@ -264,13 +264,14 @@
                             <div class="text-[11px] text-slate-300 mt-1">✅ 现价正处买点内 (≤¥13.06 均可一笔上车)</div>
                         </div>
 
-                        <!-- 目标止盈 -->
+                        <!-- 阻力与动态移动锁利 -->
                         <div class="bg-slate-800/80 rounded-lg p-2.5 border border-red-500/30">
-                            <div class="text-red-400 font-bold mb-1 flex items-center gap-1">
-                                <span>🎯</span><span>第一止盈目标</span>
+                            <div class="text-red-400 font-bold mb-1 flex items-center justify-between">
+                                <span class="flex items-center gap-1"><span>🎯</span><span>短线第一阻力</span></span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 font-normal">动态移动锁利</span>
                             </div>
-                            <div class="text-sm font-bold font-mono text-red-400">¥14.23 <span class="text-xs">(+9.6%)</span></div>
-                            <div class="text-[11px] text-slate-400 mt-1">达标后先卖出一半利润落袋</div>
+                            <div class="text-sm font-bold font-mono text-red-400">¥14.13 <span class="text-xs">(+8.9%)</span></div>
+                            <div class="text-[11px] text-slate-300 mt-1">≥400股遇阻可减半落袋，留半底仓防守</div>
                         </div>
 
                         <!-- 止损底线 -->
@@ -285,10 +286,32 @@
 
                     <div class="flex flex-wrap items-center justify-between text-xs px-1 pt-1.5 text-slate-300 border-t border-slate-700/80 gap-2">
                         <span class="flex items-center gap-1.5">
-                            <span class="text-amber-400 font-bold">💰 21,000本金建仓指引：</span>
-                            <strong class="text-amber-300 font-mono font-bold">一笔买满 400股 (4手·约¥5,192，勿拆单省5元最低佣金) | 达标赚 +¥500 / 止损亏 -¥248</strong>
+                            <span class="text-amber-400 font-bold">💰 动态本金建仓指引：</span>
+                            <strong class="text-amber-300 font-mono font-bold">一笔买入 500股 (5手·约¥6,490，勿拆单省5元最低佣金) | 占总资产 30.9% | 剩余可用现金约 ¥1,490 | 达标赚 +¥575 / 止损亏 -¥310</strong>
                         </span>
                         <span class="text-[11px] text-slate-400">最小单位: 1手(100股) · T+1交割</span>
+                    </div>
+
+                    <!-- 尾盘实战双档位委托指引 (即时上车档 vs 分时低吸档) -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-amber-500/30">
+                            <div class="flex items-center justify-between text-amber-300 font-bold">
+                                <span>⚡ 档位一：即时上车档 (防踏空)</span>
+                                <span class="font-mono text-white text-[11px]">委托价 ≤¥13.06</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                14:30~14:50 尾盘若放量抢筹，可在 ≤¥13.06 内以【市价/对手方最优】直接一笔买满，防止次日高开踏空。
+                            </div>
+                        </div>
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-emerald-500/30">
+                            <div class="flex items-center justify-between text-emerald-400 font-bold">
+                                <span>🎯 档位二：分时低吸档 (精打细算)</span>
+                                <span class="font-mono text-white text-[11px]">挂单价 ¥12.79</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                若盘口震荡未封板，可在分时黄线附近挂限价单 ¥12.79 逢低吸纳；若 14:55 未成交建议撤单，绝不追高。
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -375,7 +398,7 @@
                 <div class="bg-gradient-to-br from-slate-900/90 to-slate-950/90 rounded-xl p-3.5 border border-slate-700/80 space-y-2.5">
                     <div class="text-xs font-bold text-slate-200 flex items-center justify-between">
                         <span class="flex items-center gap-1"><span>🎯</span>新手实战买卖操作执行单</span>
-                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">1.9:1</strong></span>
+                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">1.7:1</strong></span>
                     </div>
                     
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
@@ -389,13 +412,14 @@
                             <div class="text-[11px] text-slate-300 mt-1">✅ 现价正处买点内 (≤¥10.96 均可一笔上车)</div>
                         </div>
 
-                        <!-- 目标止盈 -->
+                        <!-- 阻力与动态移动锁利 -->
                         <div class="bg-slate-800/80 rounded-lg p-2.5 border border-red-500/30">
-                            <div class="text-red-400 font-bold mb-1 flex items-center gap-1">
-                                <span>🎯</span><span>第一止盈目标</span>
+                            <div class="text-red-400 font-bold mb-1 flex items-center justify-between">
+                                <span class="flex items-center gap-1"><span>🎯</span><span>短线第一阻力</span></span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 font-normal">动态移动锁利</span>
                             </div>
-                            <div class="text-sm font-bold font-mono text-red-400">¥11.90 <span class="text-xs">(+9.3%)</span></div>
-                            <div class="text-[11px] text-slate-400 mt-1">达标后先卖出一半利润落袋</div>
+                            <div class="text-sm font-bold font-mono text-red-400">¥11.81 <span class="text-xs">(+8.4%)</span></div>
+                            <div class="text-[11px] text-slate-300 mt-1">≥400股遇阻可减半落袋，留半底仓防守</div>
                         </div>
 
                         <!-- 止损底线 -->
@@ -410,10 +434,32 @@
 
                     <div class="flex flex-wrap items-center justify-between text-xs px-1 pt-1.5 text-slate-300 border-t border-slate-700/80 gap-2">
                         <span class="flex items-center gap-1.5">
-                            <span class="text-amber-400 font-bold">💰 21,000本金建仓指引：</span>
-                            <strong class="text-amber-300 font-mono font-bold">一笔买满 500股 (5手·约¥5,445，勿拆单省5元最低佣金) | 达标赚 +¥505 / 止损亏 -¥260</strong>
+                            <span class="text-amber-400 font-bold">💰 动态本金建仓指引：</span>
+                            <strong class="text-amber-300 font-mono font-bold">一笔买入 700股 (7手·约¥7,623，勿拆单省5元最低佣金) | 占总资产 36.3% | 剩余可用现金约 ¥357 | 达标赚 +¥644 / 止损亏 -¥364</strong>
                         </span>
                         <span class="text-[11px] text-slate-400">最小单位: 1手(100股) · T+1交割</span>
+                    </div>
+
+                    <!-- 尾盘实战双档位委托指引 (即时上车档 vs 分时低吸档) -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-amber-500/30">
+                            <div class="flex items-center justify-between text-amber-300 font-bold">
+                                <span>⚡ 档位一：即时上车档 (防踏空)</span>
+                                <span class="font-mono text-white text-[11px]">委托价 ≤¥10.96</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                14:30~14:50 尾盘若放量抢筹，可在 ≤¥10.96 内以【市价/对手方最优】直接一笔买满，防止次日高开踏空。
+                            </div>
+                        </div>
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-emerald-500/30">
+                            <div class="flex items-center justify-between text-emerald-400 font-bold">
+                                <span>🎯 档位二：分时低吸档 (精打细算)</span>
+                                <span class="font-mono text-white text-[11px]">挂单价 ¥10.73</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                若盘口震荡未封板，可在分时黄线附近挂限价单 ¥10.73 逢低吸纳；若 14:55 未成交建议撤单，绝不追高。
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -500,7 +546,7 @@
                 <div class="bg-gradient-to-br from-slate-900/90 to-slate-950/90 rounded-xl p-3.5 border border-slate-700/80 space-y-2.5">
                     <div class="text-xs font-bold text-slate-200 flex items-center justify-between">
                         <span class="flex items-center gap-1"><span>🎯</span>新手实战买卖操作执行单</span>
-                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">2.4:1</strong></span>
+                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">2.2:1</strong></span>
                     </div>
                     
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
@@ -514,13 +560,14 @@
                             <div class="text-[11px] text-slate-300 mt-1">✅ 现价正处买点内 (≤¥5.93 均可一笔上车)</div>
                         </div>
 
-                        <!-- 目标止盈 -->
+                        <!-- 阻力与动态移动锁利 -->
                         <div class="bg-slate-800/80 rounded-lg p-2.5 border border-red-500/30">
-                            <div class="text-red-400 font-bold mb-1 flex items-center gap-1">
-                                <span>🎯</span><span>第一止盈目标</span>
+                            <div class="text-red-400 font-bold mb-1 flex items-center justify-between">
+                                <span class="flex items-center gap-1"><span>🎯</span><span>短线第一阻力</span></span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 font-normal">动态移动锁利</span>
                             </div>
-                            <div class="text-sm font-bold font-mono text-red-400">¥6.56 <span class="text-xs">(+11.4%)</span></div>
-                            <div class="text-[11px] text-slate-400 mt-1">达标后先卖出一半利润落袋</div>
+                            <div class="text-sm font-bold font-mono text-red-400">¥6.50 <span class="text-xs">(+10.4%)</span></div>
+                            <div class="text-[11px] text-slate-300 mt-1">≥400股遇阻可减半落袋，留半底仓防守</div>
                         </div>
 
                         <!-- 止损底线 -->
@@ -535,10 +582,32 @@
 
                     <div class="flex flex-wrap items-center justify-between text-xs px-1 pt-1.5 text-slate-300 border-t border-slate-700/80 gap-2">
                         <span class="flex items-center gap-1.5">
-                            <span class="text-amber-400 font-bold">💰 21,000本金建仓指引：</span>
-                            <strong class="text-amber-300 font-mono font-bold">一笔买满 900股 (9手·约¥5,301，勿拆单省5元最低佣金) | 达标赚 +¥603 / 止损亏 -¥252</strong>
+                            <span class="text-amber-400 font-bold">💰 动态本金建仓指引：</span>
+                            <strong class="text-amber-300 font-mono font-bold">一笔买入 1300股 (13手·约¥7,657，勿拆单省5元最低佣金) | 占总资产 36.5% | 剩余可用现金约 ¥323 | 达标赚 +¥793 / 止损亏 -¥364</strong>
                         </span>
                         <span class="text-[11px] text-slate-400">最小单位: 1手(100股) · T+1交割</span>
+                    </div>
+
+                    <!-- 尾盘实战双档位委托指引 (即时上车档 vs 分时低吸档) -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-amber-500/30">
+                            <div class="flex items-center justify-between text-amber-300 font-bold">
+                                <span>⚡ 档位一：即时上车档 (防踏空)</span>
+                                <span class="font-mono text-white text-[11px]">委托价 ≤¥5.93</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                14:30~14:50 尾盘若放量抢筹，可在 ≤¥5.93 内以【市价/对手方最优】直接一笔买满，防止次日高开踏空。
+                            </div>
+                        </div>
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-emerald-500/30">
+                            <div class="flex items-center justify-between text-emerald-400 font-bold">
+                                <span>🎯 档位二：分时低吸档 (精打细算)</span>
+                                <span class="font-mono text-white text-[11px]">挂单价 ¥5.80</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                若盘口震荡未封板，可在分时黄线附近挂限价单 ¥5.80 逢低吸纳；若 14:55 未成交建议撤单，绝不追高。
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -625,7 +694,7 @@
                 <div class="bg-gradient-to-br from-slate-900/90 to-slate-950/90 rounded-xl p-3.5 border border-slate-700/80 space-y-2.5">
                     <div class="text-xs font-bold text-slate-200 flex items-center justify-between">
                         <span class="flex items-center gap-1"><span>🎯</span>新手实战买卖操作执行单</span>
-                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">3.1:1</strong></span>
+                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">2.4:1</strong></span>
                     </div>
                     
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
@@ -639,13 +708,14 @@
                             <div class="text-[11px] text-slate-300 mt-1">✅ 现价正处买点内 (≤¥6.24 均可一笔上车)</div>
                         </div>
 
-                        <!-- 目标止盈 -->
+                        <!-- 阻力与动态移动锁利 -->
                         <div class="bg-slate-800/80 rounded-lg p-2.5 border border-red-500/30">
-                            <div class="text-red-400 font-bold mb-1 flex items-center gap-1">
-                                <span>🎯</span><span>第一止盈目标</span>
+                            <div class="text-red-400 font-bold mb-1 flex items-center justify-between">
+                                <span class="flex items-center gap-1"><span>🎯</span><span>短线第一阻力</span></span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 font-normal">动态移动锁利</span>
                             </div>
-                            <div class="text-sm font-bold font-mono text-red-400">¥7.13 <span class="text-xs">(+15.0%)</span></div>
-                            <div class="text-[11px] text-slate-400 mt-1">达标后先卖出一半利润落袋</div>
+                            <div class="text-sm font-bold font-mono text-red-400">¥6.91 <span class="text-xs">(+11.5%)</span></div>
+                            <div class="text-[11px] text-slate-300 mt-1">≥400股遇阻可减半落袋，留半底仓防守</div>
                         </div>
 
                         <!-- 止损底线 -->
@@ -660,10 +730,32 @@
 
                     <div class="flex flex-wrap items-center justify-between text-xs px-1 pt-1.5 text-slate-300 border-t border-slate-700/80 gap-2">
                         <span class="flex items-center gap-1.5">
-                            <span class="text-amber-400 font-bold">💰 21,000本金建仓指引：</span>
-                            <strong class="text-amber-300 font-mono font-bold">一笔买满 900股 (9手·约¥5,580，勿拆单省5元最低佣金) | 达标赚 +¥837 / 止损亏 -¥270</strong>
+                            <span class="text-amber-400 font-bold">💰 动态本金建仓指引：</span>
+                            <strong class="text-amber-300 font-mono font-bold">一笔买入 1200股 (12手·约¥7,440，勿拆单省5元最低佣金) | 占总资产 35.4% | 剩余可用现金约 ¥540 | 达标赚 +¥852 / 止损亏 -¥360</strong>
                         </span>
                         <span class="text-[11px] text-slate-400">最小单位: 1手(100股) · T+1交割</span>
+                    </div>
+
+                    <!-- 尾盘实战双档位委托指引 (即时上车档 vs 分时低吸档) -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-amber-500/30">
+                            <div class="flex items-center justify-between text-amber-300 font-bold">
+                                <span>⚡ 档位一：即时上车档 (防踏空)</span>
+                                <span class="font-mono text-white text-[11px]">委托价 ≤¥6.24</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                14:30~14:50 尾盘若放量抢筹，可在 ≤¥6.24 内以【市价/对手方最优】直接一笔买满，防止次日高开踏空。
+                            </div>
+                        </div>
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-emerald-500/30">
+                            <div class="flex items-center justify-between text-emerald-400 font-bold">
+                                <span>🎯 档位二：分时低吸档 (精打细算)</span>
+                                <span class="font-mono text-white text-[11px]">挂单价 ¥6.11</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                若盘口震荡未封板，可在分时黄线附近挂限价单 ¥6.11 逢低吸纳；若 14:55 未成交建议撤单，绝不追高。
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -750,7 +842,7 @@
                 <div class="bg-gradient-to-br from-slate-900/90 to-slate-950/90 rounded-xl p-3.5 border border-slate-700/80 space-y-2.5">
                     <div class="text-xs font-bold text-slate-200 flex items-center justify-between">
                         <span class="flex items-center gap-1"><span>🎯</span>新手实战买卖操作执行单</span>
-                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">3.1:1</strong></span>
+                        <span class="text-xs text-slate-400 font-normal">盈亏比: <strong class="text-white font-mono">2.4:1</strong></span>
                     </div>
                     
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
@@ -764,13 +856,14 @@
                             <div class="text-[11px] text-slate-300 mt-1">✅ 现价正处买点内 (≤¥9.70 均可一笔上车)</div>
                         </div>
 
-                        <!-- 目标止盈 -->
+                        <!-- 阻力与动态移动锁利 -->
                         <div class="bg-slate-800/80 rounded-lg p-2.5 border border-red-500/30">
-                            <div class="text-red-400 font-bold mb-1 flex items-center gap-1">
-                                <span>🎯</span><span>第一止盈目标</span>
+                            <div class="text-red-400 font-bold mb-1 flex items-center justify-between">
+                                <span class="flex items-center gap-1"><span>🎯</span><span>短线第一阻力</span></span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 font-normal">动态移动锁利</span>
                             </div>
-                            <div class="text-sm font-bold font-mono text-red-400">¥11.09 <span class="text-xs">(+15.0%)</span></div>
-                            <div class="text-[11px] text-slate-400 mt-1">达标后先卖出一半利润落袋</div>
+                            <div class="text-sm font-bold font-mono text-red-400">¥10.75 <span class="text-xs">(+11.5%)</span></div>
+                            <div class="text-[11px] text-slate-300 mt-1">≥400股遇阻可减半落袋，留半底仓防守</div>
                         </div>
 
                         <!-- 止损底线 -->
@@ -785,10 +878,32 @@
 
                     <div class="flex flex-wrap items-center justify-between text-xs px-1 pt-1.5 text-slate-300 border-t border-slate-700/80 gap-2">
                         <span class="flex items-center gap-1.5">
-                            <span class="text-amber-400 font-bold">💰 21,000本金建仓指引：</span>
-                            <strong class="text-amber-300 font-mono font-bold">一笔买满 600股 (6手·约¥5,784，勿拆单省5元最低佣金) | 达标赚 +¥870 / 止损亏 -¥276</strong>
+                            <span class="text-amber-400 font-bold">💰 动态本金建仓指引：</span>
+                            <strong class="text-amber-300 font-mono font-bold">一笔买入 800股 (8手·约¥7,712，勿拆单省5元最低佣金) | 占总资产 36.7% | 剩余可用现金约 ¥268 | 达标赚 +¥888 / 止损亏 -¥368</strong>
                         </span>
                         <span class="text-[11px] text-slate-400">最小单位: 1手(100股) · T+1交割</span>
+                    </div>
+
+                    <!-- 尾盘实战双档位委托指引 (即时上车档 vs 分时低吸档) -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-amber-500/30">
+                            <div class="flex items-center justify-between text-amber-300 font-bold">
+                                <span>⚡ 档位一：即时上车档 (防踏空)</span>
+                                <span class="font-mono text-white text-[11px]">委托价 ≤¥9.70</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                14:30~14:50 尾盘若放量抢筹，可在 ≤¥9.70 内以【市价/对手方最优】直接一笔买满，防止次日高开踏空。
+                            </div>
+                        </div>
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-emerald-500/30">
+                            <div class="flex items-center justify-between text-emerald-400 font-bold">
+                                <span>🎯 档位二：分时低吸档 (精打细算)</span>
+                                <span class="font-mono text-white text-[11px]">挂单价 ¥9.50</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                若盘口震荡未封板，可在分时黄线附近挂限价单 ¥9.50 逢低吸纳；若 14:55 未成交建议撤单，绝不追高。
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -887,8 +1002,8 @@
                 <p class="text-slate-300 leading-relaxed">早盘急拉狂冲的股票往往是诱多出货陷阱。买入必须在【建议买入区间】内等它回踩 5 日均线分批低吸，买不到就放弃，机会天天有。</p>
             </div>
             <div class="bg-slate-800/80 rounded-2xl p-4 border border-slate-700">
-                <div class="font-bold text-blue-400 text-sm mb-1">4. 达目标分批止盈</div>
-                <p class="text-slate-300 leading-relaxed">达到【第一止盈目标】时，果断先卖出一半锁定真金白银利润！剩下的另一半把止损线抬高到买入成本价，让利润去无风险奔跑。</p>
+                <div class="font-bold text-blue-400 text-sm mb-1">4. 阻力位分层与动态移动锁利</div>
+                <p class="text-slate-300 leading-relaxed">达到【短线第一阻力】时：持仓 ≥400股可遇阻先卖出一半锁定利润，留半仓以移动防守线继续跟踪；&lt;400股严格一笔全清（立省 5 元最低佣金）。浮盈达 +5.5% 自动提保本，达 +6.5% 后最高点回撤 4.0% 坚决清仓，让利润无风险奔跑！</p>
             </div>
         </div>
     </section>

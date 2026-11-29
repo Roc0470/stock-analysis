@@ -9,3 +9,9 @@ logs/
 .env
 portfolio.json
 reports/local_*.html
+reports/report_*.html
+reports/backtest_report.html
+reports/*.pdf
+account_balance.json
+closed_positions.json
+data_cache/

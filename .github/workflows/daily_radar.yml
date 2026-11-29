@@ -5,8 +5,8 @@ on:
     branches: [ main ]
   schedule:
     # 国际标准时间 (UTC) 对应 北京时间 (UTC+8):
-    # UTC 01:15 -> 北京时间 09:15 (周一至周五 盘前筛选)
-    - cron: '15 1 * * 1-5'
+    # UTC 02:15 -> 北京时间 10:15 (周一至周五 早盘巡检与极品狙击)
+    - cron: '15 2 * * 1-5'
     # UTC 06:30 -> 北京时间 14:30 (周一至周五 尾盘低吸黄金窗口)
     - cron: '30 6 * * 1-5'
   workflow_dispatch: # 支持在手机或网页随时点击手动运行
@@ -34,9 +34,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: 运行 A股短线量化严选模型
+      - name: 运行 A股短线量化严选模型与飞书推送
+        env:
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
         run: |
-          python main.py --no-open
+          if [ "${{ github.event.schedule }}" = "15 2 * * 1-5" ]; then
+            python main.py --no-open --morning-sniper
+          else
+            python main.py --no-open --push-wechat
+          fi
 
       - name: 准备 GitHub Pages 网页发布
         run: |

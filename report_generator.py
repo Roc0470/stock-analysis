@@ -6,6 +6,7 @@ A股每日量化选股与买卖时机可视化报告生成器
 import os
 import json
 from datetime import datetime, timezone, timedelta
+import config
 
 BEIJING_TZ = timezone(timedelta(hours=8))
 
@@ -15,45 +16,9 @@ class ReportGenerator:
         os.makedirs(self.output_dir, exist_ok=True)
 
     def assess_market_temperature(self, indices):
-        """评估大盘市场温度与赚钱效应"""
-        if not indices:
-            return {
-                "status": "震荡整理",
-                "color": "#eab308",
-                "advice": "市场方向尚不明朗，控制总体仓位在 3~5 成以内，轻仓试探。",
-                "temp_score": 60
-            }
-        
-        # 统计主要指数表现
-        up_count = sum(1 for idx in indices if idx['change_pct'] > 0)
-        total_count = len(indices)
-        sh_idx = next((idx for idx in indices if idx['code'] == '000001'), None)
-        sh_pct = sh_idx['change_pct'] if sh_idx else 0.0
-
-        if up_count >= 3 and sh_pct >= 0.5:
-            return {
-                "status": "多头进攻 · 赚钱效应良好",
-                "color": "#ef4444",
-                "bg_badge": "bg-red-500/10 text-red-500 border-red-500/30",
-                "advice": "大盘处于多头进攻环境，热点轮动活跃。新手可按照策略在【建议买入区间】内分批低吸，总体仓位可保持在 5~7 成。",
-                "temp_score": 85
-            }
-        elif up_count >= 2:
-            return {
-                "status": "结构性分化 · 聚焦核心龙头",
-                "color": "#f59e0b",
-                "bg_badge": "bg-amber-500/10 text-amber-500 border-amber-500/30",
-                "advice": "大盘指数出现分化，存量博弈特征明显。切忌盲目追高杂毛股票，只关注具备成交量支撑的强势主线，总仓位控制在 3~5 成。",
-                "temp_score": 68
-            }
-        else:
-            return {
-                "status": "弱势防守 · 谨慎防范回调",
-                "color": "#10b981",
-                "bg_badge": "bg-emerald-500/10 text-emerald-500 border-emerald-500/30",
-                "advice": "市场整体受压，空方力量占优。新手建议多看少动，严控仓位在 2 成以下或空仓观望，耐心等待止跌企稳信号。",
-                "temp_score": 45
-            }
+        """评估大盘市场温度与赚钱效应（统一复用策略引擎计算逻辑）"""
+        from strategy_engine import ShortTermTrendStrategy
+        return ShortTermTrendStrategy.assess_market_temperature(indices)
 
     def generate_sparkline_svg(self, prices):
         """生成极简的 SVG 走势折线图"""
@@ -191,6 +156,13 @@ class ReportGenerator:
                 "advice": cb_reason,
                 "temp_score": 25
             }
+
+        # 读取最新实盘账户浮动资产与可用现金
+        acc_bal = config.get_account_balance() if hasattr(config, 'get_account_balance') else {'total_assets': 21000.0, 'available_cash': 8000.0}
+        tot_cap = float(acc_bal.get('total_assets', getattr(config, 'TOTAL_CAPITAL', 21000.0)))
+        avail_cash = float(acc_bal.get('available_cash', tot_cap * getattr(config, 'DEFAULT_POS_RATIO', 0.38)))
+        pos_ratio_pct = int(round(getattr(config, 'DEFAULT_POS_RATIO', 0.38) * 100))
+        single_pos_val = int(round(tot_cap * getattr(config, 'DEFAULT_POS_RATIO', 0.38)))
 
         # 构建底部折叠的黄灯观察区 HTML
         watch_section_html = ""
@@ -353,13 +325,14 @@ class ReportGenerator:
                             <div class="text-[11px] text-slate-300 mt-1">{st.get('buy_tip', '超红线坚决放弃不追')}</div>
                         </div>
 
-                        <!-- 目标止盈 -->
+                        <!-- 阻力与动态移动锁利 -->
                         <div class="bg-slate-800/80 rounded-lg p-2.5 border border-red-500/30">
-                            <div class="text-red-400 font-bold mb-1 flex items-center gap-1">
-                                <span>🎯</span><span>第一止盈目标</span>
+                            <div class="text-red-400 font-bold mb-1 flex items-center justify-between">
+                                <span class="flex items-center gap-1"><span>🎯</span><span>短线第一阻力</span></span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 font-normal">动态移动锁利</span>
                             </div>
                             <div class="text-sm font-bold font-mono text-red-400">¥{st['target_price']:.2f} <span class="text-xs">(+{st['target_pct']}%)</span></div>
-                            <div class="text-[11px] text-slate-400 mt-1">达标后先卖出一半利润落袋</div>
+                            <div class="text-[11px] text-slate-300 mt-1">{("≥400股遇阻可减半落袋，留半底仓防守" if st.get('suggest_shares', 0) >= 400 else "小资金一笔全清立省5元最低佣金")}</div>
                         </div>
 
                         <!-- 止损底线 -->
@@ -374,10 +347,32 @@ class ReportGenerator:
 
                     <div class="flex flex-wrap items-center justify-between text-xs px-1 pt-1.5 text-slate-300 border-t border-slate-700/80 gap-2">
                         <span class="flex items-center gap-1.5">
-                            <span class="text-amber-400 font-bold">💰 21,000本金建仓指引：</span>
+                            <span class="text-amber-400 font-bold">💰 动态本金建仓指引：</span>
                             <strong class="text-amber-300 font-mono font-bold">{st.get('suggest_pos', '')}</strong>
                         </span>
                         <span class="text-[11px] text-slate-400">最小单位: 1手(100股) · T+1交割</span>
+                    </div>
+
+                    <!-- 尾盘实战双档位委托指引 (即时上车档 vs 分时低吸档) -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-amber-500/30">
+                            <div class="flex items-center justify-between text-amber-300 font-bold">
+                                <span>⚡ 档位一：即时上车档 (防踏空)</span>
+                                <span class="font-mono text-white text-[11px]">委托价 ≤¥{st.get('max_chase_price', st['price'])}</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                14:30~14:50 尾盘若放量抢筹，可在 ≤¥{st.get('max_chase_price', st['price'])} 内以【市价/对手方最优】直接一笔买满，防止次日高开踏空。
+                            </div>
+                        </div>
+                        <div class="bg-slate-800/70 rounded-lg p-2.5 border border-emerald-500/30">
+                            <div class="flex items-center justify-between text-emerald-400 font-bold">
+                                <span>🎯 档位二：分时低吸档 (精打细算)</span>
+                                <span class="font-mono text-white text-[11px]">挂单价 ¥{st['buy_range'].split('~')[0].strip()}</span>
+                            </div>
+                            <div class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+                                若盘口震荡未封板，可在分时黄线附近挂限价单 ¥{st['buy_range'].split('~')[0].strip()} 逢低吸纳；若 14:55 未成交建议撤单，绝不追高。
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -413,10 +408,10 @@ class ReportGenerator:
                 <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-white">A股每日短线雷达 · 新手买卖时机导航</h1>
             </div>
             <div class="flex flex-wrap items-center gap-2 mt-2 text-xs text-slate-300">
-                <span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium">总资金: ¥21,000</span>
-                <span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium">适合股价: ¥3.5 ~ ¥35.0</span>
-                <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-medium">单笔仓位: 约 ¥5,000~¥6,000 (25%~28%)</span>
-                <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-medium">最多持仓: 2 只 (保留 40%+ 现金)</span>
+                <span class="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 font-medium font-mono">总资产: ¥{tot_cap:,.0f}</span>
+                <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-medium font-mono">可用现金: ¥{avail_cash:,.0f}</span>
+                <span class="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 font-medium">单笔仓位: 约 ¥{single_pos_val:,.0f} ({pos_ratio_pct}%)</span>
+                <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-medium">最多持仓: {config.MAX_HOLDINGS} 只</span>
             </div>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
@@ -510,8 +505,8 @@ class ReportGenerator:
                 <p class="text-slate-300 leading-relaxed">早盘急拉狂冲的股票往往是诱多出货陷阱。买入必须在【建议买入区间】内等它回踩 5 日均线分批低吸，买不到就放弃，机会天天有。</p>
             </div>
             <div class="bg-slate-800/80 rounded-2xl p-4 border border-slate-700">
-                <div class="font-bold text-blue-400 text-sm mb-1">4. 达目标分批止盈</div>
-                <p class="text-slate-300 leading-relaxed">达到【第一止盈目标】时，果断先卖出一半锁定真金白银利润！剩下的另一半把止损线抬高到买入成本价，让利润去无风险奔跑。</p>
+                <div class="font-bold text-blue-400 text-sm mb-1">4. 阻力位分层与动态移动锁利</div>
+                <p class="text-slate-300 leading-relaxed">达到【短线第一阻力】时：持仓 ≥400股可遇阻先卖出一半锁定利润，留半仓以移动防守线继续跟踪；&lt;400股严格一笔全清（立省 5 元最低佣金）。浮盈达 +5.5% 自动提保本，达 +6.5% 后最高点回撤 4.0% 坚决清仓，让利润无风险奔跑！</p>
             </div>
         </div>
     </section>

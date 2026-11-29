@@ -12,6 +12,40 @@ import numpy as np
 import config
 
 
+def passes_strict_v31(close, open_p, change_pct, ma5, ma10, ma20, ma60, prev5_ma20,
+                      vol_ratio, high_20_prev, upper_shadow_pct,
+                      dif, dea, macd_bar, prev_macd_bar, rsi):
+    """
+    V3.1 核心严选指标门槛【真突破 + 主力真倍量】
+    """
+    # 均线多头且 20日线向上
+    if not (close > ma5 > ma10 > ma20 and ma20 > ma60 * 1.005 and ma20 > prev5_ma20 * 1.004):
+        return False
+    # 涨幅在 +1.8% ~ +5.0% 黄金温和拉升区
+    min_chg = getattr(config, 'STRICT_MIN_CHANGE', 1.8)
+    max_chg = getattr(config, 'MAX_GREEN_CHANGE', 5.0)
+    if not (min_chg <= change_pct <= max_chg):
+        return False
+    # 主力真倍量
+    min_vol = getattr(config, 'STRICT_MIN_VOL_RATIO', 1.75)
+    if vol_ratio < min_vol:
+        return False
+    # 逼近或突破近20日箱顶
+    box_ratio = getattr(config, 'STRICT_BOX_TOP_RATIO', 0.992)
+    if close < high_20_prev * box_ratio:
+        return False
+    # 上影线与真阳线
+    max_upper = getattr(config, 'STRICT_MAX_UPPER_SHADOW', 0.9)
+    min_body = getattr(config, 'STRICT_MIN_BODY_RATIO', 1.012)
+    if upper_shadow_pct > max_upper or close < open_p * min_body:
+        return False
+    # MACD 与 RSI 共振加速
+    min_rsi = getattr(config, 'STRICT_MIN_RSI6', 62.0)
+    if not (dif > dea and dif > 0 and macd_bar > prev_macd_bar and rsi >= min_rsi):
+        return False
+    return True
+
+
 class ShortTermTrendStrategy:
     def __init__(self):
         pass
@@ -80,10 +114,104 @@ class ShortTermTrendStrategy:
             return True, reason
         return False, ""
 
+    @staticmethod
+    def assess_market_temperature(indices, circuit_breaker=(False, "")):
+        """
+        统一评估大盘市场温度、赚钱效应与开仓许可（供桌面 HTML 报告与飞书推送共同复用）
+        """
+        is_cb, cb_reason = circuit_breaker if circuit_breaker else (False, "")
+        if is_cb:
+            return {
+                "temp_score": 20,
+                "can_buy": False,
+                "status": "冰点熔断 · 严禁接飞刀",
+                "action_tag": "🚫 严禁开仓（触发冰点熔断）",
+                "position_cap": "0 成（强制空仓）",
+                "advice": cb_reason or "大盘触发冰点空仓保护熔断，今日严禁开新仓。",
+                "color": "#10b981",
+                "bg_badge": "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"
+            }
+
+        if not indices:
+            return {
+                "temp_score": 50,
+                "can_buy": False,
+                "status": "震荡整理",
+                "action_tag": "⚠️ 暂不建议开仓（大盘数据缺失）",
+                "position_cap": "观望",
+                "advice": "市场方向尚不明朗，控制总体仓位，轻仓或空仓观望。",
+                "color": "#eab308",
+                "bg_badge": "bg-amber-500/10 text-amber-500 border-amber-500/30"
+            }
+
+        up_count = sum(1 for idx in indices if idx['change_pct'] > 0)
+        sh_idx = next((idx for idx in indices if idx.get('code') == '000001'), None)
+        sh_pct = sh_idx['change_pct'] if sh_idx else 0.0
+
+        if up_count >= 3 and sh_pct >= 0.5:
+            return {
+                "temp_score": 85,
+                "can_buy": True,
+                "status": "多头进攻 · 赚钱效应良好",
+                "action_tag": "🟢 可以买（多头共振，适合尾盘低吸）",
+                "position_cap": "5~7 成（最多 2 只）",
+                "advice": "大盘处于多头进攻环境，热点轮动活跃。可按照策略在【建议买入区间】内分批低吸，总体仓位可保持在 5~7 成。",
+                "color": "#ef4444",
+                "bg_badge": "bg-red-500/10 text-red-500 border-red-500/30"
+            }
+        elif up_count >= 2:
+            return {
+                "temp_score": 68,
+                "can_buy": True,
+                "status": "结构性分化 · 聚焦核心龙头",
+                "action_tag": "🟡 可轻仓试错（只买高分绿灯龙头）",
+                "position_cap": "3~5 成（1 只试探）",
+                "advice": "大盘指数出现分化，存量博弈特征明显。切忌盲目追高杂毛股票，只关注具备成交量支撑的强势主线，总仓位控制在 3~5 成。",
+                "color": "#f59e0b",
+                "bg_badge": "bg-amber-500/10 text-amber-500 border-amber-500/30"
+            }
+        else:
+            return {
+                "temp_score": 45,
+                "can_buy": False,
+                "status": "弱势防守 · 谨慎防范回调",
+                "action_tag": "🔴 不建议买（市场偏弱，空仓/轻仓观望为主）",
+                "position_cap": "≤2 成或空仓",
+                "advice": "市场整体受压，空方力量占优。建议多看少动，严控仓位在 2 成以下或空仓观望，耐心等待止跌企稳信号。",
+                "color": "#10b981",
+                "bg_badge": "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"
+            }
+
+    @classmethod
+    def calc_v31_stops(cls, entry_price, atr, high_20=None, low_20=None):
+        """
+        V3.1+ 科学宽幅止损与短线第一阻力测算器：
+        1. 初始止损：放宽初期洗盘容忍度，取 max(entry * 0.952, entry - 1.8 * atr)
+        2. 短线第一阻力参考：结合 20日箱体突破量度与 2.2 倍 ATR，自然落在 +6.5% ~ +11.5%
+        """
+        atr_val = atr if (atr and atr > 0) else entry_price * 0.03
+        stop_mult = getattr(config, 'INIT_STOP_ATR_MULT', 1.8)
+        stop_loss = round(max(entry_price * 0.952, entry_price - stop_mult * atr_val), 2)
+
+        atr_target = entry_price + getattr(config, 'RESISTANCE_ATR_MULT', 2.2) * atr_val
+        if high_20 is not None and low_20 is not None and high_20 > low_20:
+            box_height = high_20 - low_20
+            # 突破箱顶向上量度等高空间
+            box_target = high_20 + box_height * 0.8
+            target_candidate = max(atr_target, box_target)
+        else:
+            target_candidate = atr_target
+
+        min_tp = entry_price * getattr(config, 'RESISTANCE_MIN_RATIO', 1.065)
+        max_tp = entry_price * getattr(config, 'RESISTANCE_MAX_RATIO', 1.115)
+        take_profit = round(min(max_tp, max(min_tp, target_candidate)), 2)
+
+        return stop_loss, take_profit
+
     @classmethod
     def calc_initial_atr_stops(cls, df_kline, cost, market_p):
         """
-        为同花顺首次新同步入库的持仓科学测算初始 ATR 止盈与止损位（仅在首次入库时定锚一次）
+        为同花顺首次新同步入库的持仓科学测算初始 V3.1+ 止损与短线第一阻力参考位
         """
         anchor = market_p if market_p > 0 else cost
         if anchor <= 0:
@@ -93,28 +221,28 @@ class ShortTermTrendStrategy:
         if df is not None and len(df) >= 20:
             curr = df.iloc[-1]
             atr = float(curr['atr14']) if not np.isnan(curr['atr14']) else anchor * 0.03
-            ma10 = float(curr['ma10']) if not np.isnan(curr['ma10']) else anchor * 0.96
-            ma20 = float(curr['ma20']) if not np.isnan(curr['ma20']) else anchor * 0.95
+            high_20 = float(curr.get('high_20_prev', curr.get('high_20', anchor * 1.05)))
+            low_20 = float(curr.get('low_20_prev', curr.get('low_20', anchor * 0.95)))
 
-            if cost > 0 and market_p >= cost * 1.05:
-                # 若同步时已有 5%+ 浮盈（或摊薄成本），设利润保护线
-                stop_loss = round(max(cost, market_p * 0.97, market_p - 1.2 * atr), 2)
-            elif cost > 0 and market_p >= cost * 1.03:
-                stop_loss = round(cost, 2)
+            # 若同步时已有 6.5%+ 浮盈，启动最高水位 4.0% 移动锁利
+            trail_trig = getattr(config, 'TRAIL_TRIGGER_PCT', 6.5)
+            bk_trig = getattr(config, 'BREAKEVEN_TRIGGER_PCT', 5.5)
+            bk_ratio = getattr(config, 'BREAKEVEN_STOP_RATIO', 1.008)
+
+            gain = (anchor - cost) / cost * 100 if cost > 0 else 0
+            if gain >= trail_trig:
+                stop_loss = round(anchor * getattr(config, 'TRAIL_PULLBACK_RATIO', 0.960), 2)
+            elif gain >= bk_trig:
+                stop_loss = round(cost * bk_ratio, 2)
             else:
-                base_c = cost if cost > 0 else anchor
-                raw_stop = min(anchor - 1.5 * atr, max(ma10 * 0.99, ma20 * 0.995))
-                stop_loss = round(float(np.clip(raw_stop, base_c * 0.952, base_c * 0.974)), 2)
+                stop_loss, _ = cls.calc_v31_stops(cost if cost > 0 else anchor, atr, high_20, low_20)
 
-            take_profit = round(max(anchor + 2.4 * atr, max(cost, anchor) * 1.065), 2)
+            _, take_profit = cls.calc_v31_stops(cost if cost > 0 else anchor, atr, high_20, low_20)
             return stop_loss, take_profit
 
         # 兜底计算（无K线时）
-        if cost > 0 and market_p >= cost * 1.03:
-            stop_loss = round(max(cost, market_p * 0.97), 2)
-        else:
-            stop_loss = round((cost if cost > 0 else anchor) * 0.952, 2)
-        take_profit = round(max(cost * 1.08, anchor * 1.065), 2)
+        stop_loss = round((cost if cost > 0 else anchor) * 0.952, 2)
+        take_profit = round((cost if cost > 0 else anchor) * 1.08, 2)
         return stop_loss, take_profit
 
     @classmethod
@@ -155,10 +283,16 @@ class ShortTermTrendStrategy:
             level = "danger"
             advice = f"现价 ¥{price:.2f} 已跌破移动止损防守线 ¥{stop_loss:.2f}！请严格执行纪律，在同花顺市价清仓全部 {shares} 股。"
         elif take_profit > 0 and price >= take_profit:
-            badge = "🎯 止盈达标 · 落袋为安"
+            badge = "🎯 触碰阻力 · 分层落袋"
             level = "target"
-            act = f"全部清仓 {shares} 股锁定战果" if shares <= 100 else f"先卖出一半 ({(shares // 200) * 100} 股) 锁定利润"
-            advice = f"现价 ¥{price:.2f} 已触及目标价 ¥{take_profit:.2f}！建议{act}。"
+            split_shares_thresh = getattr(config, 'LARGE_POSITION_SPLIT_SHARES', 400)
+            if shares >= split_shares_thresh:
+                half_shares = (shares // 200) * 100
+                rem_shares = shares - half_shares
+                act = f"持仓充沛({shares}股)：建议先卖出 {half_shares} 股锁定一半利润，留 {rem_shares} 股底仓以防守线 ¥{stop_loss:.2f} 继续跟踪主升浪"
+            else:
+                act = f"持仓 {shares} 股(<{split_shares_thresh}股)：建议在同花顺一笔全清（立省 5 元拆单佣金），锁定全部战果"
+            advice = f"现价 ¥{price:.2f} 已触及短线第一阻力位 ¥{take_profit:.2f}！{act}。"
         elif ma20 and price < ma20:
             badge = "⚠️ 跌破20日线 · 严密防守"
             level = "warn"
@@ -167,7 +301,7 @@ class ShortTermTrendStrategy:
             badge = "🔥 多头强势 · 安心让利润奔跑"
             level = "strong"
             rem_tip = "（100股纯利润底仓）" if shares <= 100 else ""
-            advice = f"稳站5日线(¥{ma5:.2f})之上且MACD多头{rem_tip}，趋势健康！继续持股待涨看齐 ¥{take_profit:.2f}，防守底线严锁 ¥{stop_loss:.2f}。"
+            advice = f"稳站5日线(¥{ma5:.2f})之上且MACD多头{rem_tip}，趋势健康！继续持股待涨看齐阻力位 ¥{take_profit:.2f}，移动防守底线严锁 ¥{stop_loss:.2f}。"
         else:
             badge = "🛡️ 良性震荡 · 持仓观察"
             level = "normal"
@@ -195,9 +329,9 @@ class ShortTermTrendStrategy:
             'advice': advice
         }
 
-    def evaluate_stock(self, stock_info, df_kline, holdings_count=0, is_circuit_breaker=False):
+    def evaluate_stock(self, stock_info, df_kline, holdings_count=0, is_circuit_breaker=False, account_info=None):
         """
-        对单只股票进行 V3.0 严选多因子评分与 ATR 动态买卖点测算（结合实时仓位与大盘熔断状态）
+        对单只股票进行 V3.1 严选多因子评分、ATR 动态买卖点测算与浮动资金硬约束实盘匹配
         """
         df = self.calculate_technical_indicators(df_kline)
         if df is None:
@@ -317,7 +451,21 @@ class ShortTermTrendStrategy:
         else:
             score += 1.5
 
-        score = round(min(max(score, 65.0), 96.8), 1)
+        # V3.1 【真突破 + 主力真倍量】严选因子加持
+        ma60 = curr['ma60'] if 'ma60' in curr else ma20
+        prev5_ma20 = prev5['ma20'] if 'ma20' in prev5 else ma20
+        is_strict_v31 = passes_strict_v31(
+            close=close, open_p=open_p, change_pct=stock_info['change_pct'],
+            ma5=ma5, ma10=ma10, ma20=ma20, ma60=ma60, prev5_ma20=prev5_ma20,
+            vol_ratio=vol_ratio, high_20_prev=high_20_prev, upper_shadow_pct=upper_shadow_pct,
+            dif=dif, dea=dea, macd_bar=macd_bar, prev_macd_bar=prev['macd_bar'], rsi=rsi
+        )
+        if is_strict_v31:
+            score += 15.0
+            tags.insert(0, "⚡真突破严选")
+            reasons.insert(0, "符合 V3.1【真突破 + 主力真倍量】严选标准（量比>=1.75、逼近箱顶、实体阳线）")
+
+        score = round(min(max(score, 65.0), 98.8), 1)
 
         # ================= 第四层：ATR 动态买卖点与绿灯甜点区精算 =================
         # 严格执行您拍板的绿灯甜点区标准：
@@ -347,39 +495,79 @@ class ShortTermTrendStrategy:
             buy_status = "wait_pullback"
             buy_tip = f"⚠️ 现价已脱离买点！严禁追高，仅限挂单等回落 ≤¥{max_chase_price:.2f} 低吸"
 
-        atr_stop = close - 1.5 * atr
-        support_stop = max(ma10 * 0.99, ma20 * 0.995)
-        raw_stop = min(atr_stop, support_stop)
-        stop_loss_price = round(float(np.clip(raw_stop, close * 0.952, close * 0.974)), 2)
+        low_20_val = float(curr.get('low_20_prev', curr.get('low_20', close * 0.95)))
+        high_20_val = float(high_20_prev)
+        stop_loss_price, target_price = self.calc_v31_stops(close, atr, high_20_val, low_20_val)
         stop_loss_pct = round((stop_loss_price - close) / close * 100, 1)
-
-        atr_target = close + 2.4 * atr
-        min_required_target = close * (1 + abs(stop_loss_pct) / 100 * 1.75)
-        target_price = round(max(atr_target, min_required_target, close * 1.065), 2)
         target_pct = round((target_price - close) / close * 100, 1)
 
         risk_reward_ratio = round(target_pct / (abs(stop_loss_pct) + 1e-6), 1)
-        if risk_reward_ratio < config.MIN_RISK_REWARD:
+        min_rr = getattr(config, 'MIN_RISK_REWARD', 1.4)
+        if risk_reward_ratio < min_rr:
             return None
 
-        budget_target = config.TOTAL_CAPITAL * config.DEFAULT_POS_RATIO
-        suggest_lots = max(1, int(budget_target / (close * 100)))
-        suggest_shares = suggest_lots * 100
-        suggest_cost = round(suggest_shares * close, 2)
-        actual_pos_pct = round(suggest_cost / config.TOTAL_CAPITAL * 100, 1)
+        # ================= 真实浮动资金与可用现金硬约束精算 =================
+        acc = account_info if account_info is not None else config.get_account_balance()
+        total_assets = float(acc.get('total_assets', getattr(config, 'TOTAL_CAPITAL', 21000.0)))
+        available_cash = float(acc.get('available_cash', total_assets * getattr(config, 'DEFAULT_POS_RATIO', 0.38)))
 
-        expected_profit_rmb = int(round((target_price - close) * suggest_shares))
-        max_loss_rmb = int(round((close - stop_loss_price) * suggest_shares))
+        target_budget = total_assets * getattr(config, 'DEFAULT_POS_RATIO', 0.38)
+        max_cash_budget = max(0.0, available_cash - 200.0)  # 预留 200 元规避滑点或佣金不足
+        effective_budget = min(target_budget, max_cash_budget)
+
+        lot_cost = close * 100.0
+        affordable_lots = int(max_cash_budget // lot_cost)
+        target_lots = max(1, int(target_budget // lot_cost))
+
+        if affordable_lots < 1:
+            suggest_lots = 0
+            suggest_shares = 0
+            suggest_cost = 0.0
+            actual_pos_pct = 0.0
+            shortage = int(round(lot_cost - available_cash))
+            expected_profit_rmb = 0
+            max_loss_rmb = 0
+            can_afford = False
+        else:
+            suggest_lots = min(target_lots, affordable_lots)
+            suggest_shares = suggest_lots * 100
+            suggest_cost = round(suggest_shares * close, 2)
+            actual_pos_pct = round(suggest_cost / total_assets * 100.0, 1)
+            expected_profit_rmb = int(round((target_price - close) * suggest_shares))
+            max_loss_rmb = int(round((close - stop_loss_price) * suggest_shares))
+            can_afford = True
+
+        rem_cash = max(0.0, available_cash - suggest_cost)
 
         if is_circuit_breaker:
             suggest_pos_desc = "❄️ 【大盘冰点熔断】今日强制空仓保护，仅作强势股复盘观察，严禁开新仓！"
         elif holdings_count >= config.MAX_HOLDINGS:
             suggest_pos_desc = f"⚠️ 【已满 {config.MAX_HOLDINGS} 只持仓上限】仅作备选观察，除非先清仓旧股，否则不开新仓！"
+        elif not can_afford:
+            suggest_pos_desc = (
+                f"🚫 【可用现金不足 1 手】当前可用现金 ¥{available_cash:,.0f}，买入 1 手需 ¥{lot_cost:,.0f} (差额 ¥{shortage})；"
+                f"请先在同花顺清仓旧股释放资金再买！"
+            )
         else:
             suggest_pos_desc = (
-                f"一笔买满 {suggest_shares}股 ({suggest_lots}手·约¥{suggest_cost:,.0f}，勿拆单省5元最低佣金) "
-                f"| 达标赚 +¥{expected_profit_rmb} / 止损亏 -¥{max_loss_rmb}"
+                f"一笔买入 {suggest_shares}股 ({suggest_lots}手·约¥{suggest_cost:,.0f}，勿拆单省5元最低佣金) "
+                f"| 占总资产 {actual_pos_pct}% | 剩余可用现金约 ¥{rem_cash:,.0f} | 达标赚 +¥{expected_profit_rmb} / 止损亏 -¥{max_loss_rmb}"
             )
+
+        # 尾盘实战双档位委托指引 (即时上车档 vs 分时低吸档)
+        tier1_order = {
+            'label': '即时上车档 (防踏空)',
+            'order_type': '市价 / 对手方最优委托',
+            'price': close,
+            'max_limit': max_chase_price,
+            'desc': f"若 14:30~14:50 尾盘放量抢筹，可于 ≤¥{max_chase_price:.2f} 内以【市价/对手方最优】直接买入 {suggest_shares or 100} 股，防止次日高开踏空"
+        }
+        tier2_order = {
+            'label': '分时低吸档 (精打细算)',
+            'order_type': '限价买入委托',
+            'price': buy_low,
+            'desc': f"若盘口震荡未封板，可在分时黄线附近挂限价单 ¥{buy_low:.2f} (单手省约 ¥{(close - buy_low)*100:.0f})；14:55 未成交则撤单，明日不追高"
+        }
 
         recent_closes = [round(c, 2) for c in df['close'].tail(15).tolist()]
 
@@ -412,5 +600,8 @@ class ShortTermTrendStrategy:
             'expected_profit_rmb': expected_profit_rmb,
             'max_loss_rmb': max_loss_rmb,
             'suggest_pos': suggest_pos_desc,
+            'can_afford': can_afford,
+            'tier1_order': tier1_order,
+            'tier2_order': tier2_order,
             'recent_closes': recent_closes
         }

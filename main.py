@@ -66,8 +66,9 @@ def run_pipeline(scan_count=config.SCAN_POOL_COUNT, top_k=config.TOP_RECOMMEND_C
     report_time_str = now_dt.strftime("%Y年%m月%d日 %H:%M")
 
     safe_print("=" * 70)
-    safe_print("   📊 A股每日短线雷达 V3.0 (盘中实时对齐 · 持仓联动 · 冰点熔断 · 隐私隔离)")
-    safe_print(f"   账户本金: ¥{config.TOTAL_CAPITAL:,.0f} 元 | 严选沪深主板 | 最多持仓: {config.MAX_HOLDINGS} 只")
+    safe_print("   📊 A股每日短线雷达 V3.1 (浮动资产对齐 · 双档位委托 · 冰点熔断 · 隐私隔离)")
+    acc_bal = config.get_account_balance() if hasattr(config, 'get_account_balance') else {'total_assets': config.TOTAL_CAPITAL, 'available_cash': config.TOTAL_CAPITAL * 0.38}
+    safe_print(f"   账户总资产: ¥{acc_bal['total_assets']:,.0f} 元 | 可用现金: ¥{acc_bal['available_cash']:,.0f} 元 | 严选主板 | 最多持仓: {config.MAX_HOLDINGS} 只")
     safe_print(f"   运行时间: {now_dt.strftime('%Y-%m-%d %H:%M:%S')} (北京时间)")
     safe_print("=" * 70)
 
@@ -135,7 +136,7 @@ def run_pipeline(scan_count=config.SCAN_POOL_COUNT, top_k=config.TOP_RECOMMEND_C
                     continue
                 seen_codes.add(stock['code'])
                 df_kline = fetcher.get_stock_kline(stock['symbol'], days=60, realtime_bar=stock)
-                res = strategy.evaluate_stock(stock, df_kline, holdings_count=holdings_count, is_circuit_breaker=is_cb)
+                res = strategy.evaluate_stock(stock, df_kline, holdings_count=holdings_count, is_circuit_breaker=is_cb, account_info=acc_bal)
                 if res is not None:
                     if res.get('buy_status') == 'in_zone':
                         green_stocks.append(res)
@@ -180,7 +181,7 @@ def run_pipeline(scan_count=config.SCAN_POOL_COUNT, top_k=config.TOP_RECOMMEND_C
     safe_print(f"📄 本地报告路径: {html_file}")
     safe_print("=" * 70)
 
-    # 若为早盘 10:15 狙击手模式 (--morning-sniper)，仅在“大盘多头共振 + 仓位未满 + >=90分温和启动极品”时才触发微信推送
+    # 早盘 10:15 狙击手模式 (--morning-sniper)：无论是否满足极品开仓，100% 向微信推送闭环反馈（区分开仓信号、巡检观望、冰点熔断）
     if morning_sniper:
         up_idx_cnt = sum(1 for idx in indices if idx['change_pct'] > 0)
         sh_up = any(idx['code'] == '000001' and idx['change_pct'] >= 0 for idx in indices)
@@ -193,18 +194,37 @@ def run_pipeline(scan_count=config.SCAN_POOL_COUNT, top_k=config.TOP_RECOMMEND_C
             if st['score'] >= min_sc and (min_chg <= st['change_pct'] <= max_chg)
         ][:2]
 
-        if not is_cb and up_idx_cnt >= 3 and sh_up and holdings_count < config.MAX_HOLDINGS and sniper_picks:
-            safe_print(f"🎯 [早盘极品狙击触发] 大盘多头共振且发现 {len(sniper_picks)} 只 >=90分启动期极品，正在推送微信...")
-            notifier = WeChatNotifier()
-            notifier.send_push(
+        notifier = WeChatNotifier()
+        if is_cb:
+            safe_print("❄️ [早盘熔断预警] 大盘暴跌触发冰点熔断，向微信推送熔断预警闭环...")
+            notifier.send_morning_sniper_report(
+                indices,
+                [],
+                report_time_str,
+                holdings_diag=holdings_diag,
+                circuit_breaker=(is_cb, cb_reason),
+                mode='circuit_breaker'
+            )
+        elif up_idx_cnt >= 3 and sh_up and holdings_count < config.MAX_HOLDINGS and sniper_picks:
+            safe_print(f"🎯 [早盘极品狙击触发] 大盘多头共振且发现 {len(sniper_picks)} 只 >=90分启动期极品，向微信推送开仓执行单...")
+            notifier.send_morning_sniper_report(
                 indices,
                 sniper_picks,
-                report_time_str + " (早盘狙击专报)",
+                report_time_str,
                 holdings_diag=holdings_diag,
-                circuit_breaker=(is_cb, cb_reason)
+                circuit_breaker=(is_cb, cb_reason),
+                mode='sniper_signal'
             )
         else:
-            safe_print("🛡️ [早盘狙击静默] 当前未同时满足“大盘全红共振 + 未满仓 + >=90分温和启动极品”，早盘保持静默不打扰，静候 14:30 尾盘主力战报。")
+            safe_print(f"🛡️ [早盘巡检反馈推送] 未达极品开仓条件，向微信推送【早盘巡检·建议观望】与 TOP2 候选观察池...")
+            notifier.send_morning_sniper_report(
+                indices,
+                top_recommendations[:2],
+                report_time_str,
+                holdings_diag=holdings_diag,
+                circuit_breaker=(is_cb, cb_reason),
+                mode='inspect'
+            )
     elif push_wechat:
         safe_print("📲 正在向您的微信推送【持仓体检 + 尾盘严选】综合战报...")
         notifier = WeChatNotifier()

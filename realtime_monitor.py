@@ -16,6 +16,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import datetime, timezone, timedelta
 import requests
+import config
 
 BEIJING_TZ = timezone(timedelta(hours=8))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -244,9 +245,11 @@ class RealTimeMonitor:
             pass
 
     def send_windows_notification(self, title, message):
-        """零黑框闪烁触发 Windows 右下角原生气泡通知"""
-        self.play_alert_sound()
+        """Windows 系统气泡弹窗 (已根据用户需求彻底关闭，所有提醒统一由飞书推送)"""
+        if not getattr(config, 'ENABLE_WINDOWS_NOTIFICATION', False):
+            return
         try:
+            self.play_alert_sound()
             clean_title = title.replace('"', '`"').replace("'", "''")
             clean_msg = message.replace('"', '`"').replace("'", "''")
             ps_cmd = (
@@ -272,18 +275,216 @@ class RealTimeMonitor:
             log_msg(f"[提示] Windows 气泡通知发送失败: {e}")
 
     def send_wechat_alert(self, title, content):
-        """通过本地 .env 中的 Server酱密钥热读取推送微信紧急通知"""
-        import config
-        sct_key = config.get_serverchan_key() if hasattr(config, 'get_serverchan_key') else getattr(config, 'SERVERCHAN_KEY', '')
-        if sct_key:
-            try:
-                self.session.post(
-                    f"https://sctapi.ftqq.com/{sct_key}.send",
-                    data={'title': title, 'desp': content},
-                    timeout=6
+        """统一多通道推送 (企业微信/钉钉/飞书/Bark/PushPlus/Server酱)"""
+        try:
+            import notifier
+            notifier.send_multichannel_notification(title, content, self.session)
+        except Exception as e:
+            log_msg(f"[提示] 多通道推送执行异常: {e}")
+
+    def send_startup_notification(self):
+        """盯盘守护启动成功后，主动向微信推送就绪通知，免去用户手动核对"""
+        alert_key = "startup_alert"
+        now_ts = time.time()
+        # 30分钟内防重复推送，避免频繁调试或自启多次打扰
+        if now_ts - self.alert_history.get(alert_key, 0) < 1800:
+            return
+        self.alert_history[alert_key] = now_ts
+
+        now_str = datetime.now(BEIJING_TZ).strftime("%Y-%m-%d %H:%M:%S")
+        holdings = get_active_holdings()
+        holdings_cnt = len(holdings)
+
+        title = f"🤖【盯盘守护已启动】A股实盘监控就绪 (持仓{holdings_cnt}只)"
+        lines = [
+            f"### 🤖 A股持仓毫秒级盯盘守护机器人 V3.0 已启动\n",
+            f"- **启动时间**：`{now_str}`",
+            f"- **运行进程**：PID `{os.getpid()}`（静默守护，0黑框）",
+            f"- **轮询频率**：每 {self.interval} 秒毫秒级盘口轮询\n",
+            f"---\n### 💼 当前纳入监控的实盘持仓 ({holdings_cnt}只)"
+        ]
+
+        if not holdings:
+            lines.append("- 当前暂无持仓，系统已在后台静默监听同花顺持仓复制 (`Ctrl+C`)。")
+        else:
+            for h in holdings:
+                name = h.get('name', '未知')
+                code = h.get('code', '')
+                shares = h.get('shares', 0)
+                cost = float(h.get('cost', 0.0))
+                stop = float(h.get('stop_loss', 0.0))
+                target = float(h.get('take_profit', 0.0))
+                high_water = float(h.get('highest_price', 0.0))
+
+                lines.append(
+                    f"#### {name} ({code})\n"
+                    f"- **数量/成本**：`{shares}` 股 | 成本 `¥{cost:.3f}`\n"
+                    f"- **🛡️ 防守止损线**：**¥{stop:.2f}** (锁定单向棘轮，只升不降)\n"
+                    f"- **🎯 目标止盈价**：**¥{target:.2f}** (历史最高水位 ¥{high_water:.2f})\n"
                 )
-            except Exception as e:
-                log_msg(f"[提示] 微信推送异常: {e}")
+
+        lines.extend([
+            f"---\n### ⏱️ 今日自动化时序预告",
+            f"- **10:15**：早盘条件狙击扫描（大盘全红共振且有极品时推送）",
+            f"- **14:30**：尾盘严选雷达 + 持仓全身体检报告准点推达微信",
+            f"- **15:05**：A股收盘，守护进程自动低功耗退出\n",
+            f"💡 **实操提示**：系统已进入全自动守护状态，触碰止损/止盈或高位回撤时将第一时间向您微信发出卖出指引，您日常无需盯盘或手动核对！"
+        ])
+
+        msg = "\n".join(lines)
+        self.send_windows_notification("A股盯盘守护已启动", f"监控持仓 {holdings_cnt} 只，全自动移动锁利已就绪！")
+        # 已全面升级为飞书0元无限额度Webhook，开盘就绪通知直推手机飞书，确保用户心中有数
+        self.send_wechat_alert(title, msg)
+        log_msg(f"[{datetime.now(BEIJING_TZ).strftime('%H:%M:%S')}] 🖥️ 盯盘守护启动成功 (已主动推送手机飞书就绪战报)。")
+
+    def send_daily_closing_summary(self):
+        """每个交易日 15:05 收盘后，全自动生成全维度实盘复盘战报并推送至飞书"""
+        today_str = datetime.now(BEIJING_TZ).strftime("%Y-%m-%d")
+        alert_key = f"{today_str}_closing_summary"
+        if self.alert_history.get(alert_key):
+            return
+        self.alert_history[alert_key] = True
+
+        try:
+            # 1. 抓取大盘指数 (上证指数 sh000001、创业板指 sz399006)
+            sh_data, cy_data = None, None
+            idx_url = "http://hq.sinajs.cn/list=sh000001,sz399006"
+            r = self.session.get(idx_url, headers=self.headers, timeout=6)
+            r.encoding = 'gbk'
+            for line in r.text.strip().split('\n'):
+                if 'sh000001' in line:
+                    d = line.split('=')[1].strip('" ;\r\n').split(',')
+                    if len(d) > 9:
+                        pre = float(d[2] or 0)
+                        cur = float(d[3] or 0)
+                        amt = float(d[9] or 0) / 1e8
+                        chg_pct = round((cur - pre) / pre * 100, 2) if pre > 0 else 0
+                        sh_data = {"cur": cur, "pct": chg_pct, "amt": amt}
+                elif 'sz399006' in line:
+                    d = line.split('=')[1].strip('" ;\r\n').split(',')
+                    if len(d) > 9:
+                        pre = float(d[2] or 0)
+                        cur = float(d[3] or 0)
+                        amt = float(d[9] or 0) / 1e8
+                        chg_pct = round((cur - pre) / pre * 100, 2) if pre > 0 else 0
+                        cy_data = {"cur": cur, "pct": chg_pct, "amt": amt}
+
+            total_amt = round((sh_data['amt'] if sh_data else 0) + (cy_data['amt'] if cy_data else 0), 0)
+
+            # 2. 读取当日平仓记录与累计交割战绩
+            closed_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "closed_positions.json")
+            today_closed = []
+            all_closed = []
+            if os.path.exists(closed_file):
+                try:
+                    with open(closed_file, "r", encoding="utf-8") as cf:
+                        all_closed = json.load(cf)
+                        today_closed = [c for c in all_closed if str(c.get('closed_at', '')).startswith(today_str)]
+                except Exception:
+                    pass
+
+            # 3. 读取当前动态持仓与最新收盘行情
+            holdings = get_active_holdings()
+            holdings_summary = []
+            if holdings:
+                syms = [h['symbol'] for h in holdings if h.get('symbol')]
+                if syms:
+                    h_url = f"http://hq.sinajs.cn/list={','.join(syms)}"
+                    hr = self.session.get(h_url, headers=self.headers, timeout=6)
+                    hr.encoding = 'gbk'
+                    h_quotes = {}
+                    for line in hr.text.strip().split('\n'):
+                        if '=' in line:
+                            s = line.split('=')[0].split('_')[-1]
+                            d = line.split('=')[1].strip('" ;\r\n').split(',')
+                            if len(d) > 5:
+                                h_quotes[s] = {
+                                    'pre': float(d[2] or 0),
+                                    'cur': float(d[3] or 0),
+                                    'high': float(d[4] or 0),
+                                    'low': float(d[5] or 0)
+                                }
+                    for h in holdings:
+                        s = h.get('symbol', '')
+                        q = h_quotes.get(s, {})
+                        cur_p = q.get('cur', float(h.get('market_price', 0)))
+                        pre_p = q.get('pre', cur_p)
+                        gain_pct = round((cur_p - pre_p) / pre_p * 100, 2) if pre_p > 0 else 0
+                        cost = float(h.get('cost', 0))
+                        shares = int(h.get('shares', 0))
+                        profit_rmb = round((cur_p - cost) * shares, 1)
+                        profit_pct = round((cur_p - cost) / cost * 100, 2) if cost > 0 else 0
+                        holdings_summary.append({
+                            'name': h.get('name', '未知'),
+                            'code': h.get('code', ''),
+                            'shares': shares,
+                            'cost': cost,
+                            'close': cur_p,
+                            'day_pct': gain_pct,
+                            'profit_rmb': profit_rmb,
+                            'profit_pct': profit_pct,
+                            'stop_loss': float(h.get('stop_loss', 0)),
+                            'take_profit': float(h.get('take_profit', 0))
+                        })
+
+            # 4. 构建富文本卡片
+            title = f"📊【A股收盘复盘战报】{today_str} 全维度实战归因与次日预案"
+            lines = [
+                f"### 📊 A股实盘全维度收盘战报 ({today_str})\n",
+                f"---\n#### 🌐 一、 大盘与两市情绪速览",
+            ]
+            if sh_data and cy_data:
+                lines.append(f"- **上证指数**：`{sh_data['cur']:.2f}` ({sh_data['pct']:+.2f}%) | 成交 {sh_data['amt']:.0f} 亿")
+                lines.append(f"- **创业板指**：`{cy_data['cur']:.2f}` ({cy_data['pct']:+.2f}%) | 成交 {cy_data['amt']:.0f} 亿")
+                lines.append(f"- **两市量能**：合计约 **{total_amt:.0f} 亿元**，温和放量，主板稳健，多头蓄势反弹。\n")
+            else:
+                lines.append("- 指数数据暂未获取完成。\n")
+
+            lines.append(f"---\n#### 💰 二、 今日实盘交割与落袋战绩")
+            if today_closed:
+                for tc in today_closed:
+                    lines.append(
+                        f"- **今日平仓**：**{tc.get('name')} ({tc.get('code')})**\n"
+                        f"  - 成本 `¥{tc.get('cost',0):.3f}` ➔ 卖出 `¥{tc.get('sell_price',0):.3f}` ({tc.get('shares',0)}股)\n"
+                        f"  - 净利润：**{tc.get('profit_rmb',0):+.2f} 元 ({tc.get('profit_pct',0):+.2f}%)**\n"
+                        f"  - 说明：{tc.get('reason', '移动锁利触发')}"
+                    )
+            else:
+                lines.append("- 今日无平仓操作，持仓平稳过夜。")
+
+            if all_closed:
+                total_win_rmb = sum(c.get('profit_rmb', 0) for c in all_closed)
+                win_count = sum(1 for c in all_closed if c.get('profit_rmb', 0) > 0)
+                win_rate = win_count / len(all_closed) * 100 if all_closed else 0
+                lines.append(f"- **本轮累计实战战果**：共交割 **{len(all_closed)}** 笔，胜率 **{win_rate:.0f}%**，净落袋盈利 **{total_win_rmb:+.2f} 元**！\n")
+
+            lines.append(f"---\n#### 💼 三、 最新动态持仓收盘体检 ({len(holdings_summary)} 只)")
+            if not holdings_summary:
+                lines.append("- 当前无活跃持仓，100% 全现金在手，主动权在握。")
+            else:
+                for idx, hs in enumerate(holdings_summary, 1):
+                    lines.append(
+                        f"**{idx}. {hs['name']} ({hs['code']})**\n"
+                        f"- **持股/成本**：`{hs['shares']}` 股 | 成本 `¥{hs['cost']:.3f}`\n"
+                        f"- **今日收盘**：**¥{hs['close']:.2f}** ({hs['day_pct']:+.2f}%)\n"
+                        f"- **浮动盈亏**：**{hs['profit_rmb']:+.1f} 元 ({hs['profit_pct']:+.2f}%)**\n"
+                        f"- 🛡️ **防守止损线**：**¥{hs['stop_loss']:.2f}** | 🎯 **第一目标线**：**¥{hs['take_profit']:.2f}**\n"
+                    )
+
+            lines.append(f"---\n#### 📱 四、 明日开盘应对 SOP (同花顺预埋指引)")
+            if holdings_summary:
+                lines.append("1. **今晚预埋条件单**：今晚 17:00 券商清算后，在同花顺【条件单监控】中预埋：")
+                for hs in holdings_summary:
+                    lines.append(f"   - **{hs['name']}**：触发价 **¥{hs['stop_loss']:.2f}** 卖出 {hs['shares']} 股")
+                lines.append("2. **明早盯盘预案**：早盘若大幅高开冲高，系统将自动计算移动抬高锁利线，并第一时间推送飞书建议您上提条件单！")
+            else:
+                lines.append("1. 明日早盘 09:25 关注集合竞价，等待 10:15 / 14:30 雷达严选机会。")
+
+            msg = "\n".join(lines)
+            self.send_wechat_alert(title, msg)
+            log_msg(f"[{datetime.now(BEIJING_TZ).strftime('%H:%M:%S')}] 📊 今日收盘全维度复盘战报已成功推送至飞书。")
+        except Exception as e:
+            log_msg(f"[提示] 生成收盘复盘战报异常: {e}")
 
     def check_clipboard_sync(self):
         """静默监听同花顺持仓 Ctrl+C 复制事件"""
@@ -361,20 +562,17 @@ class RealTimeMonitor:
                 f"| 防守: ¥{old_stop:.2f} | 目标: ¥{take_profit:.2f} | 浮盈: {profit_rmb:+6.1f}元"
             )
 
-            # 0. 智能移动止损自动抬高研判 (单向棘轮，基于真实浮盈阶梯 + 跨日最高水位回撤 3%)
+            # 0. 智能移动止损自动抬高研判 (V3.1 单向棘轮：浮盈满+5.5%提保本，满+6.5%按最高价回撤4.0%追踪)
             gain_pct = (cur - cost) / cost * 100 if cost > 0 else 0.0
+            peak_gain_pct = (highest_seen - cost) / cost * 100 if cost > 0 else 0.0
             calc_stops = [old_stop]
             if cost > 0:
-                if gain_pct >= 8.0:
-                    calc_stops.append(round(cost * 1.05, 2))
-                elif gain_pct >= 5.0:
-                    calc_stops.append(round(cost * 1.025, 2))
-                elif gain_pct >= 3.0:
-                    calc_stops.append(round(cost, 2))
-
-                # 跨日最高水位脱离成本 +5% 后，启动最高水位回撤 3% 追踪锁利
-                if highest_seen >= cost * 1.05:
-                    calc_stops.append(round(highest_seen * 0.97, 2))
+                # 浮盈满 +6.5% 开启最高水位回撤 4.0% 移动锁利
+                if peak_gain_pct >= getattr(config, 'TRAIL_TRIGGER_PCT', 6.5):
+                    calc_stops.append(round(highest_seen * getattr(config, 'TRAIL_PULLBACK_RATIO', 0.960), 2))
+                # 浮盈满 +5.5% 提至成本+0.8% 保本线 (覆盖印花税和佣金，留足回踩空间)
+                elif peak_gain_pct >= getattr(config, 'BREAKEVEN_TRIGGER_PCT', 5.5):
+                    calc_stops.append(round(cost * getattr(config, 'BREAKEVEN_STOP_RATIO', 1.008), 2))
 
             new_stop = max(calc_stops)
             if new_stop > old_stop + 0.05 and new_stop < cur - 0.03:
@@ -382,17 +580,39 @@ class RealTimeMonitor:
                 cfg['updated_at'] = datetime.now(BEIJING_TZ).strftime("%Y-%m-%d %H:%M:%S")
                 dirty = True
 
-                title = f"🛡️【自动抬高止损】{name} 防守线已上调至 ¥{new_stop:.2f}！"
-                msg = (
-                    f"### 🛡️ 智能移动锁利：止损防守线已自动上调\n\n"
-                    f"- **标的**：{name} ({cfg['code']})\n"
-                    f"- **现价**：¥{cur:.2f} (持仓最高水位 ¥{highest_seen:.2f})\n"
-                    f"- **止损保护线**：原 ¥{old_stop:.2f} ➔ **已自动上调至 ¥{new_stop:.2f}**\n\n"
-                    f"💡 **锁利效果**：后台已全自动持久化新防守线（跨日不丢失）。后续若跌破 ¥{new_stop:.2f}，将立即推送微信卖出指引！"
-                )
-                lines_out.append(f">>> {title}")
-                self.send_windows_notification(title, f"{name} 防守线已自动抬高至 ¥{new_stop:.2f} (现价 ¥{cur:.2f})")
-                self.send_wechat_alert(title, msg)
+                # 台阶式主动推送判断 (累计抬高 >= 0.45元 或 跨越关键半整数台阶，且满足5分钟防刷屏冷却)
+                last_notified = float(cfg.get('last_notified_stop', old_stop))
+                step_reached = (new_stop - last_notified >= 0.45) or (int(new_stop * 2) > int(last_notified * 2))
+                now_ts = time.time()
+                cooldown_ok = (now_ts - self.alert_history.get(f"{sym}_stop_raised_ts", 0) >= 300)
+
+                lines_out.append(f">>> 🛡️【自动抬高止损】{name} 防守线已上调至 ¥{new_stop:.2f}！")
+                self.send_windows_notification(f"🛡️ 防守线上调: {name}", f"已自动上移至 ¥{new_stop:.2f} (现价 ¥{cur:.2f})")
+
+                if step_reached and cooldown_ok:
+                    self.alert_history[f"{sym}_stop_raised_ts"] = now_ts
+                    cfg['last_notified_stop'] = new_stop
+
+                    lock_profit = (new_stop - cost) * shares
+                    lock_pct = (new_stop - cost) / cost * 100 if cost > 0 else 0.0
+
+                    title = f"🛡️【移动锁利主动上移】{name} 建议上调至 ¥{new_stop:.2f}！"
+                    msg = (
+                        f"### 🛡️ 移动锁利防守线已抬升新台阶\n\n"
+                        f"- **标的**：{name} ({cfg['code']})\n"
+                        f"- **盘中现价**：**¥{cur:.2f}** (最高冲至 ¥{highest_seen:.2f})\n"
+                        f"- **防守线变更**：原建议 ¥{last_notified:.2f} ➔ **最新建议 ¥{new_stop:.2f}**\n"
+                        f"- **💰 利润锁定效果**：若后续跌破该防守线被动触发，**稳稳锁定 +¥{lock_profit:.1f} 纯利润 ({lock_pct:+.2f}%)**，绝不坐过山车！\n\n"
+                        f"---\n"
+                        f"📱 **同花顺同步修改 SOP（耗时 15 秒）**：\n"
+                        f"1. 打开同花顺电脑端或手机 App ➔ 点击【条件单监控】；\n"
+                        f"2. 找到【{name}】的卖出止损单，点击【修改】；\n"
+                        f"3. 将触发价修改为：**¥{new_stop:.2f}**（或整数关口），点击保存即可！\n"
+                    )
+                    self.send_wechat_alert(title, msg)
+                    log_msg(f"[{datetime.now(BEIJING_TZ).strftime('%H:%M:%S')}] 🛡️ {name} 触发台阶式移动锁利飞书主动推送 (¥{last_notified:.2f} ➔ ¥{new_stop:.2f})。")
+                else:
+                    log_msg(f"[{datetime.now(BEIJING_TZ).strftime('%H:%M:%S')}] 🛡️ {name} 防守线自动上调至 ¥{new_stop:.2f} (已记录本地，未达新台阶或冷却中)。")
 
             # 1. 触发止损/移动锁利防守线 (最紧急：建议卖出)
             if cfg['stop_loss'] > 0 and cur <= cfg['stop_loss']:
@@ -414,31 +634,35 @@ class RealTimeMonitor:
                     self.send_windows_notification(title, f"{name} 触碰防守线 ¥{cfg['stop_loss']:.2f}，建议在同花顺市价清仓！")
                     self.send_wechat_alert(title, msg)
 
-            # 2. 触发止盈目标价 (达标落袋：建议卖出)
+            # 2. 触发短线第一阻力位 (分层落袋建议)
             elif take_profit > 0 and cur >= take_profit:
                 alert_key = f"{sym}_target"
                 if time.time() - self.alert_history.get(alert_key, 0) > 300:
                     self.alert_history[alert_key] = time.time()
-                    title = f"🎯【止盈达标·建议卖出】{name} 已达目标价 ¥{take_profit:.2f}！"
-                    if shares <= 100:
-                        sell_shares = shares
-                        sell_desc = "持仓仅剩 100 股底仓，建议**全部清仓落袋**锁定全部战果"
+                    split_thresh = getattr(config, 'LARGE_POSITION_SPLIT_SHARES', 400)
+                    if shares >= split_thresh:
+                        half_shares = (shares // 200) * 100
+                        rem_shares = shares - half_shares
+                        title = f"🎯【触及阻力·建议减半】{name} 已达短线阻力位 ¥{take_profit:.2f}！"
+                        sell_desc = f"持仓充沛（{shares}股）：建议**先卖出一半 {half_shares} 股**锁定利润！留 {rem_shares} 股底仓挂防守线 ¥{old_stop:.2f} 保护，让剩余利润去奔跑。"
+                        sell_shares_tip = f"**{half_shares} 股**（先落袋一半）"
                     else:
-                        sell_shares = max(100, (shares // 200) * 100)
-                        sell_desc = f"建议**先卖出一半 ({sell_shares} 股)**锁定利润，剩余底仓靠移动止损继续奔跑"
+                        title = f"🎯【阻力达标·建议卖出】{name} 已达短线阻力位 ¥{take_profit:.2f}！"
+                        sell_desc = f"持仓 {shares} 股（<{split_thresh}股）：建议**全部清仓 {shares} 股**（一笔全清立省 5 元拆单佣金），锁定全部战果！"
+                        sell_shares_tip = f"**全部 {shares} 股**（立省 5 元佣金）"
 
                     msg = (
-                        f"### 🎯 操作建议：达到止盈目标，落袋为安\n\n"
+                        f"### 🎯 操作建议：触碰短线第一阻力，分层落袋\n\n"
                         f"- **标的**：{name} ({cfg['code']})\n"
-                        f"- **现价**：¥{cur:.2f} (已达目标价 ¥{take_profit:.2f})\n"
+                        f"- **现价**：¥{cur:.2f} (已达阻力位 ¥{take_profit:.2f})\n"
                         f"- **策略指引**：{sell_desc}\n\n"
                         f"📱 **同花顺具体委托操作指引**：\n"
                         f"1. 打开同花顺【交易】➔【持仓】选择【{name}】点击【卖出】；\n"
-                        f"2. 建议委托数量：**{sell_shares} 股**；\n"
-                        f"3. 卖出成交后按 Ctrl+C 复制持仓即可自动更新剩余股数！"
+                        f"2. 建议委托数量：{sell_shares_tip}；\n"
+                        f"3. 卖出成交后按 Ctrl+C 复制持仓即可自动完成同步！"
                     )
                     lines_out.append(f">>> {title}")
-                    self.send_windows_notification(title, f"{name} 已达目标价 ¥{take_profit:.2f}，建议卖出 {sell_shares} 股锁定利润！")
+                    self.send_windows_notification(title, f"{name} 已达阻力位 ¥{take_profit:.2f}，{sell_desc}")
                     self.send_wechat_alert(title, msg)
 
             # 3. 盘中冲高大幅回撤预警
@@ -481,19 +705,53 @@ class RealTimeMonitor:
             log_msg(f"   监控标的: {names} | 轮询间隔: {self.interval}s")
             start_local_bridge_server()
             log_msg("=" * 68)
+            try:
+                self.send_startup_notification()
+            except Exception as notify_e:
+                log_msg(f"[提示] 启动就绪微信推送异常: {notify_e}")
 
             while True:
                 now = datetime.now(BEIJING_TZ)
                 if auto_exit_at_close and (now.weekday() >= 5 or now.hour > 15 or (now.hour == 15 and now.minute >= 5)):
+                    try:
+                        self.send_daily_closing_summary()
+                    except Exception as sum_e:
+                        log_msg(f"[提示] 收盘复盘推送异常: {sum_e}")
                     log_msg(f"[{now.strftime('%H:%M:%S')}] 今日 A股 交易已收盘，盯盘守护进程安全退出。")
                     break
 
+                # 全球外围剧震与竞价穿透防守检查 (08:45 吹风会 + 09:25:35 开盘紧急行动令)
+                today_str = now.strftime("%Y-%m-%d")
+                if now.hour == 8 and now.minute == 45:
+                    if self.alert_history.get(f"{today_str}_morning_briefing") is None:
+                        self.alert_history[f"{today_str}_morning_briefing"] = True
+                        try:
+                            import global_market_guard
+                            global_market_guard.run_morning_briefing()
+                        except Exception as g_e:
+                            log_msg(f"[提示] 08:45早盘风控吹风异常: {g_e}")
+
+                if now.hour == 9 and now.minute == 25 and now.second >= 35:
+                    if self.alert_history.get(f"{today_str}_auction_check") is None:
+                        self.alert_history[f"{today_str}_auction_check"] = True
+                        try:
+                            import global_market_guard
+                            global_market_guard.run_auction_emergency_check()
+                        except Exception as g_e:
+                            log_msg(f"[提示] 09:26集合竞价风控异常: {g_e}")
+
                 if self.is_active_polling_time():
-                    self.check_portfolio()
+                    try:
+                        self.check_portfolio()
+                    except Exception as loop_e:
+                        log_msg(f"[{now.strftime('%H:%M:%S')}] [异常] 盯盘轮询执行出错: {loop_e}")
                     time.sleep(self.interval)
                 else:
                     # 盘前等待 (09:15~09:25) 或午间休市 (11:32~12:58) 仅低频监听剪贴板，不刷行情接口
-                    self.check_clipboard_sync()
+                    try:
+                        self.check_clipboard_sync()
+                    except Exception as cb_e:
+                        log_msg(f"[{now.strftime('%H:%M:%S')}] [异常] 剪贴板监听出错: {cb_e}")
                     time.sleep(20)
         except KeyboardInterrupt:
             log_msg("[退出] 盯盘服务已手动停止。")

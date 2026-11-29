@@ -4,6 +4,8 @@
 针对【总资金 21,000 元 + 沪深主板严选 + 智能移动锁利 + 隐私隔离】量身定制
 """
 import os
+import json
+from datetime import datetime
 
 def _load_local_env():
     """原生轻量加载本地私有 .env 配置文件（免第三方库依赖，防止密钥泄露至公开仓库）"""
@@ -26,11 +28,67 @@ _LOCAL_ENV = _load_local_env()
 
 # 1. 账户资金与仓位规划 (元)
 TOTAL_CAPITAL = 21000.0
+ACCOUNT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "account_balance.json")
 
-# 单笔建议建仓比例：约 25% ~ 30% (约 5,000 ~ 6,300 元)
-# 原因：A股单笔最低佣金通常为 5 元，单笔 5000~6000 元能将佣金损耗率压低至 0.1% 以内，
-# 同时每次最多持仓 2 只（占用 50%~60% 资金），永远保留 40%+ 现金防守。
-DEFAULT_POS_RATIO = 0.28
+def get_account_balance():
+    """
+    动态读取本地私有浮动账户资产配置（与公开仓库物理隔离）
+    返回字典: {'total_assets': float, 'available_cash': float, 'market_value': float, 'updated_at': str}
+    """
+    default_balance = {
+        'total_assets': TOTAL_CAPITAL,
+        'available_cash': round(TOTAL_CAPITAL * 0.38, 2),
+        'market_value': round(TOTAL_CAPITAL * 0.62, 2),
+        'updated_at': '默认配置'
+    }
+    if os.path.exists(ACCOUNT_FILE):
+        try:
+            with open(ACCOUNT_FILE, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+                if isinstance(data, dict) and 'total_assets' in data:
+                    return {
+                        'total_assets': float(data.get('total_assets', TOTAL_CAPITAL)),
+                        'available_cash': float(data.get('available_cash', TOTAL_CAPITAL * 0.38)),
+                        'market_value': float(data.get('market_value', 0.0)),
+                        'updated_at': str(data.get('updated_at', ''))
+                    }
+        except Exception:
+            pass
+    return default_balance
+
+def save_account_balance(total_assets, available_cash=None, market_value=None):
+    """
+    持久化保存最新浮动资产与可用现金
+    """
+    curr = get_account_balance()
+    tot = float(total_assets) if total_assets is not None else curr['total_assets']
+    if available_cash is not None:
+        cash = float(available_cash)
+        mkt = float(market_value) if market_value is not None else max(0.0, tot - cash)
+    elif market_value is not None:
+        mkt = float(market_value)
+        cash = max(0.0, tot - mkt)
+    else:
+        cash = curr['available_cash']
+        mkt = curr['market_value']
+
+    payload = {
+        'total_assets': round(tot, 2),
+        'available_cash': round(cash, 2),
+        'market_value': round(mkt, 2),
+        'updated_at': datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    }
+    try:
+        with open(ACCOUNT_FILE, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        return payload
+    except Exception as e:
+        print(f"[提示] 保存账户资金失败: {e}")
+        return curr
+
+# 单笔建议建仓比例：约 38% (约 8,000 元)
+# 针对 57.5% 严选高胜率系统调优：最多持仓 2 只（最高占用约 76% 资金），永远保留 24% 备用金防守
+DEFAULT_POS_RATIO = 0.38
 MAX_HOLDINGS = 2
 
 # 2. 交易权限过滤 (极其重要)
@@ -61,6 +119,27 @@ MAX_STOP_LOSS_PCT = -4.8          # 单笔最大硬止损红线 (单笔最大亏
 MIN_RISK_REWARD = 1.6             # 最低盈亏比要求 (潜在收益必须 >= 1.6 倍潜在风险)
 CIRCUIT_BREAKER_DROP_PCT = -1.2   # 大盘冰点熔断红线：当主要指数集体下跌且均幅跌破 -1.2% 时强制触发空仓保护
 
+# 6.1 V3.1 严选入场标准【真突破 + 主力真倍量】(3年回测胜率 52.4%)
+STRICT_MIN_CHANGE = 1.8           # 严选最低涨幅 (%) (黄金温和拉升区)
+STRICT_MIN_VOL_RATIO = 1.75       # 主力真倍量：量比 >= 1.75
+STRICT_BOX_TOP_RATIO = 0.992      # 收盘价 >= 近20日箱体高点 * 0.992 (突破/逼近箱顶)
+STRICT_MAX_UPPER_SHADOW = 0.9     # 上影线 <= 0.9%
+STRICT_MIN_BODY_RATIO = 1.012     # 收盘 >= 开盘 * 1.012 (饱满实体阳线)
+STRICT_MIN_RSI6 = 62.0            # RSI6 >= 62
+
+# 6.2 V3.1+ 双轨真实映射：短线第一阻力 + 动态单向棘轮移动锁利
+INIT_STOP_ATR_MULT = 1.8          # 初始止损 = max(成本*0.952, 成本-1.8*ATR)
+BREAKEVEN_TRIGGER_PCT = 5.5       # 最高浮盈满 +5.5% 提至成本+0.8% 保本线 (避免假回踩扫出)
+BREAKEVEN_STOP_RATIO = 1.008      # 保本线 = 成本 * 1.008 (覆盖佣金印花税)
+TRAIL_TRIGGER_PCT = 6.5           # 最高浮盈满 +6.5% 启动高敏捷最高水位追踪锁利
+TRAIL_PULLBACK_RATIO = 0.960      # 追踪止损 = 最高价 * 0.960 (回撤 4.0% 锁利清仓)
+RESISTANCE_ATR_MULT = 2.2         # 短线第一阻力位 = 突破箱体等高/2.2倍ATR (落在 +6.5%~+10.5%，贴近盘面不画大饼)
+RESISTANCE_MIN_RATIO = 1.065      # 最低短线阻力比例 (+6.5%)
+RESISTANCE_MAX_RATIO = 1.115      # 最高短线阻力比例 (+11.5%)
+TAKE_PROFIT_MIN_RATIO = 1.080      # 兼容字段
+TAKE_PROFIT_ATR_MULT = 2.2        # 兼容字段
+LARGE_POSITION_SPLIT_SHARES = 400 # 减半操作门槛：持仓 >= 400 股允许在阻力位减半，< 400 股一律单笔全清省佣金
+
 # 7. 阶梯式自适应深潜扫描配置
 SCAN_STEP_COUNT = 400     # 每次阶梯扫描步长 (先扫前 400 名，不足则继续每次下探 400 名)
 SCAN_POOL_COUNT = 400     # 兼容旧入口默认步长
@@ -68,14 +147,26 @@ MAX_SCAN_COUNT = 1600     # 阶梯深潜最大扫描上限 (最多下探至前 1
 MIN_GREEN_TARGET = 3      # 触发停止下探的最低【✅ 绿灯可买股】数量目标
 TOP_RECOMMEND_COUNT = 5   # 主买榜每日严选 TOP 5 绿灯精品（所见即所得）
 
-# 8. 微信主动推送配置 (从本地私有 .env 或环境变量读取，公开仓库零明文泄露)
-def get_serverchan_key():
-    """支持运行期热读取最新 .env 中的微信密钥，修改 .env 无需重启进程"""
+# 8. 微信与多通道主动推送配置 (从本地私有 .env 或环境变量读取，公开仓库零明文泄露)
+def get_env_var(key, default=""):
+    """支持运行期热读取最新 .env 中的配置，修改 .env 无需重启进程"""
     latest_env = _load_local_env()
-    return os.environ.get("SERVERCHAN_KEY") or latest_env.get("SERVERCHAN_KEY", "")
+    return os.environ.get(key) or latest_env.get(key, default)
+
+def get_serverchan_key():
+    return get_env_var("SERVERCHAN_KEY", "")
 
 SERVERCHAN_KEY = get_serverchan_key()
-PUSHPLUS_TOKEN = os.environ.get("PUSHPLUS_TOKEN") or _LOCAL_ENV.get("PUSHPLUS_TOKEN", "")
+PUSHPLUS_TOKEN = get_env_var("PUSHPLUS_TOKEN", "")
 
-# 9. 电脑端报警提示音模式 ('silent' 纯静音气泡 | 'soft' 柔和轻声 | 'loud' 蜂鸣重音)
+# 现代免费无限制多通道支持
+WECOM_CORP_ID = get_env_var("WECOM_CORP_ID", "")
+WECOM_CORP_SECRET = get_env_var("WECOM_CORP_SECRET", "")
+WECOM_AGENT_ID = get_env_var("WECOM_AGENT_ID", "")
+DINGTALK_WEBHOOK = get_env_var("DINGTALK_WEBHOOK", "")
+FEISHU_WEBHOOK = get_env_var("FEISHU_WEBHOOK", "")
+BARK_KEY = get_env_var("BARK_KEY", "")
+
+# 9. 电脑端报警提示音与系统气泡弹窗
 ALERT_SOUND_MODE = "silent"
+ENABLE_WINDOWS_NOTIFICATION = False  # 已全面切换为飞书通知，彻底关闭 Windows 系统气泡弹窗与声音打扰

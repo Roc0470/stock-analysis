@@ -24,6 +24,47 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PORTFOLIO_FILE = os.path.join(BASE_DIR, "portfolio.json")
 
 
+def parse_funds_info(text):
+    """从同花顺剪贴板或文本中尝试提取总资产、可用金额/可用资金、股票市值（支持显式标签与表格反推）"""
+    if not text:
+        return None
+
+    tot_match = re.search(r'(?:总\s*资\s*产|资产总额|资产总值|(?<![净每])资产)[:：\s\t]*([0-9,]+(?:\.[0-9]+)?)', text)
+    cash_match = re.search(r'(?:可用\s*[资金金额现金]*|可用)[:：\s\t]*([0-9,]+(?:\.[0-9]+)?)', text)
+    if not cash_match:
+        cash_match = re.search(r'(?:资金余额)[:：\s\t]*([0-9,]+(?:\.[0-9]+)?)', text)
+    mkt_match = re.search(r'(?:[证券股票]\s*市值|最新市值)[:：\s\t]*([0-9,]+(?:\.[0-9]+)?)', text)
+
+    tot = float(tot_match.group(1).replace(',', '')) if tot_match else None
+    cash = float(cash_match.group(1).replace(',', '')) if cash_match else None
+    mkt = float(mkt_match.group(1).replace(',', '')) if mkt_match else None
+
+    # 若未复制顶部资产栏（仅复制了持仓网格），尝试从表格行中寻找 (市值, 仓位占比%) 反推总资产
+    if tot is None and text:
+        for line in text.split('\n'):
+            parts = [p.strip() for p in line.split('\t') if p.strip()]
+            for i, p in enumerate(parts):
+                if re.match(r'^\d{6}$', p) and len(parts) > i + 12:
+                    try:
+                        m_val = float(parts[i + 11].replace(',', ''))
+                        p_val = float(parts[i + 12].replace('%', ''))
+                        if m_val > 0 and p_val > 0:
+                            tot = round(m_val / (p_val / 100.0), 2)
+                            if cash is None:
+                                cash = round(tot - m_val, 2)
+                            if mkt is None:
+                                mkt = m_val
+                            break
+                    except Exception:
+                        pass
+            if tot is not None:
+                break
+
+    if tot is not None or cash is not None or mkt is not None:
+        return {'total_assets': tot, 'available_cash': cash, 'market_value': mkt}
+    return None
+
+
 def get_clipboard_text():
     """读取 Windows 剪贴板文本"""
     try:
@@ -54,8 +95,24 @@ def load_existing_map():
     return {}
 
 
-def parse_ths_table(text, existing_map=None):
-    """解析同花顺持仓网格表格数据，区分【老仓锁死继承】与【新仓ATR定锚】"""
+def _fetch_live_quote_price(symbol):
+    """平仓归档兜底：拉取新浪实时盘口现价，避免使用陈旧缓存"""
+    try:
+        s = requests.Session()
+        s.trust_env = False
+        r = s.get(f"http://hq.sinajs.cn/list={symbol}", headers={'Referer': 'https://finance.sina.com.cn'}, timeout=4)
+        r.encoding = 'gbk'
+        if '=' in r.text:
+            parts = r.text.split('=')[1].strip('" ;\r\n').split(',')
+            if len(parts) > 3 and float(parts[3] or 0) > 0:
+                return float(parts[3])
+    except Exception:
+        pass
+    return None
+
+
+def parse_ths_table(text, existing_map=None, zero_closed_out=None):
+    """解析同花顺持仓网格表格数据，区分【老仓锁死继承】与【新仓ATR定锚】，并提取当日0股清仓行的券商实算盈亏"""
     if not text or ('证券代码' not in text and '股票代码' not in text):
         return None
 
@@ -85,6 +142,17 @@ def parse_ths_table(text, existing_map=None):
             try:
                 shares = int(float(parts[code_idx + 2]))
                 if shares <= 0:
+                    # 当日清仓时，同花顺资金股票网格常保留 0 股行并给出券商实算净盈亏
+                    if zero_closed_out is not None and len(parts) > code_idx + 9:
+                        try:
+                            zero_closed_out[code] = {
+                                'cost': float(parts[code_idx + 5]),
+                                'market_p': float(parts[code_idx + 6]),
+                                'profit_rmb': float(parts[code_idx + 7].replace(',', '')),
+                                'profit_pct': float(parts[code_idx + 9].replace('%', '').replace(',', '')),
+                            }
+                        except Exception:
+                            pass
                     continue
 
                 cost = float(parts[code_idx + 5])
@@ -136,22 +204,46 @@ def parse_ths_table(text, existing_map=None):
 
 def sync_now(custom_text=None):
     text = custom_text if custom_text is not None else get_clipboard_text()
+    if text and any(k in text for k in ['发生金额', '后资金', '成交编号', '流水号', '委托编号']):
+        print("ℹ️ 检测到剪贴板为资金明细/交割单/委托记录，已自动跳过持仓覆盖以防误清零。")
+        return False
+
     existing_map = load_existing_map()
-    holdings = parse_ths_table(text, existing_map=existing_map)
+
+    # 1. 尝试从复制文本中提取账户资金信息（总资产/可用现金），防止误匹配 0 覆盖有效资产
+    funds = parse_funds_info(text)
+    if funds and ((funds.get('total_assets') or 0) > 0 or (funds.get('available_cash') or 0) > 0):
+        import config
+        config.save_account_balance(funds['total_assets'], funds['available_cash'], funds['market_value'])
+        print(f"💰 [资金同步] 成功识别同花顺账户资金: 总资产 ¥{funds['total_assets'] or '未变'} | 可用现金 ¥{funds['available_cash'] or '自动测算'}")
+
+    zero_closed_map = {}
+    holdings = parse_ths_table(text, existing_map=existing_map, zero_closed_out=zero_closed_map)
 
     if holdings is None:
-        print("❌ 未在剪贴板中检测到有效的同花顺持仓表格数据！")
+        if funds:
+            print("✓ 账户资金已成功更新！未在剪贴板中检测到股票持仓明细（已保留既有持仓）。")
+            return True
+        print("❌ 未在剪贴板中检测到有效的同花顺持仓或资金表格数据！")
         print("💡 正确操作方法：")
-        print("   1. 打开同花顺客户端【持仓】界面；")
+        print("   1. 打开同花顺客户端【持仓】或【资产】界面；")
         print("   2. 在持仓列表按【Ctrl + C】复制；")
-        print("   3. 后台盯盘机器人会自动秒级静默同步（也可再次运行本脚本）。")
+        print("   3. 后台盯盘机器人会自动秒级静默同步（也可双击桌面【修改账户资金.bat】手动录入）。")
         return False
 
     with open(PORTFOLIO_FILE, "w", encoding="utf-8") as f:
         json.dump(holdings, f, ensure_ascii=False, indent=2)
 
+    # 联动更新持仓总市值与可用现金
+    import config
+    tot_mkt = sum(h['shares'] * h['market_price'] for h in holdings)
+    curr_bal = config.get_account_balance()
+    if funds is None or funds.get('available_cash') is None:
+        calc_cash = round(max(0.0, curr_bal['total_assets'] - tot_mkt), 2)
+        config.save_account_balance(curr_bal['total_assets'], available_cash=calc_cash, market_value=round(tot_mkt, 2))
+
     print("=" * 66)
-    print("🎉 同花顺实盘持仓已成功同步！(老仓锁死防漂移 · 新仓ATR科学定锚)")
+    print("🎉 同花顺实盘持仓已成功同步！(老仓锁死防漂移 · 新仓ATR科学定锚 · 浮动资金已对齐)")
     print(f"📊 同步时间: {datetime.now(BEIJING_TZ).strftime('%Y-%m-%d %H:%M:%S')} | 当前活跃持仓: {len(holdings)} 只")
     print("=" * 66)
     for h in holdings:
@@ -161,29 +253,107 @@ def sync_now(custom_text=None):
         )
     print("=" * 66)
 
-    # 发送微信同步确认
+    # 自动归档已平仓股票至 closed_positions.json
     try:
-        import config
-        sct_key = config.get_serverchan_key() if hasattr(config, 'get_serverchan_key') else getattr(config, 'SERVERCHAN_KEY', '')
-        if sct_key:
-            if holdings:
-                msg_lines = [
-                    f"- **{h['name']} ({h['code']})** `[{h['sync_mode']}]`：{h['shares']}股 | 成本 ¥{h['cost']:.3f} | 防守线 **¥{h['stop_loss']:.2f}** | 目标价 **¥{h['take_profit']:.2f}**"
-                    for h in holdings
-                ]
-                desp = "### 📋 同花顺实盘持仓同步成功\n\n" + "\n".join(msg_lines) + "\n\n🤖 毫秒级盯盘机器人已按上述锁定风控线实时护航。"
-            else:
-                desp = "### 📋 同花顺实盘持仓已全部清仓（当前空仓 0 只）\n\n🤖 盯盘机器人进入空仓待命状态。"
-            requests.post(
-                f"https://sctapi.ftqq.com/{sct_key}.send",
-                data={'title': f'【持仓同步完成】当前活跃持仓 {len(holdings)} 只', 'desp': desp},
-                timeout=5
-            )
-    except Exception:
-        pass
+        new_codes = {h['code'] for h in holdings}
+        closed_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "closed_positions.json")
+        existing_closed = []
+        if os.path.exists(closed_file):
+            try:
+                with open(closed_file, "r", encoding="utf-8") as cf:
+                    existing_closed = json.load(cf)
+            except Exception:
+                existing_closed = []
+
+        today_date = datetime.now(BEIJING_TZ).strftime("%Y-%m-%d")
+        closed_today_codes = {
+            c['code'] for c in existing_closed
+            if str(c.get('closed_at', '')).startswith(today_date)
+        }
+        for old_code, old_cfg in existing_map.items():
+            if old_code not in new_codes and old_code not in closed_today_codes:
+                cost = float(old_cfg.get('cost', 0))
+                shares = int(old_cfg.get('shares', 0))
+                z_info = zero_closed_map.get(old_code)
+                if z_info:
+                    sell_p = z_info['market_p']
+                    profit = z_info['profit_rmb']
+                    profit_pct = round(profit / (cost * shares) * 100, 2) if cost > 0 and shares > 0 else z_info['profit_pct']
+                    reason = "同花顺实盘平仓，按持仓网格券商实算盈亏精准归档"
+                else:
+                    sym = old_cfg.get('symbol', f"{'sh' if old_code.startswith(('60', '68')) else 'sz'}{old_code}")
+                    live_p = _fetch_live_quote_price(sym)
+                    sell_p = live_p if live_p else float(old_cfg.get('market_price', cost))
+                    # 估算扣除卖出印花税(0.05%)与佣金过户费(约0.025%)
+                    est_fee = sell_p * shares * 0.00075
+                    profit = (sell_p - cost) * shares - est_fee
+                    profit_pct = profit / (cost * shares) * 100 if cost > 0 and shares > 0 else 0.0
+                    reason = "同花顺实盘平仓，按同步时实时盘口估算（建议核对交割单）"
+
+                existing_closed.append({
+                    "code": old_code,
+                    "symbol": old_cfg.get('symbol', f"sz{old_code}"),
+                    "name": old_cfg.get('name', old_code),
+                    "shares": shares,
+                    "cost": cost,
+                    "sell_price": sell_p,
+                    "profit_rmb": round(profit, 2),
+                    "profit_pct": round(profit_pct, 2),
+                    "closed_at": datetime.now(BEIJING_TZ).strftime("%Y-%m-%d %H:%M:%S"),
+                    "reason": reason
+                })
+        with open(closed_file, "w", encoding="utf-8") as cf:
+            json.dump(existing_closed, cf, ensure_ascii=False, indent=2)
+    except Exception as ce:
+        print(f"[提示] 平仓归档记录异常: {ce}")
+
+    # 发送多通道同步确认 (飞书直推)
+    try:
+        import notifier
+        latest_bal = config.get_account_balance()
+        bal_desc = f"💰 **当前账户总资产**：¥{latest_bal['total_assets']:,.2f} (可用现金 ¥{latest_bal['available_cash']:,.2f})\n\n"
+        if holdings:
+            msg_lines = [
+                f"- **{h['name']} ({h['code']})** `[{h['sync_mode']}]`：{h['shares']}股 | 成本 ¥{h['cost']:.3f} | 防守线 **¥{h['stop_loss']:.2f}** | 目标价 **¥{h['take_profit']:.2f}**"
+                for h in holdings
+            ]
+            desp = "### 📋 同花顺实盘持仓同步成功\n\n" + bal_desc + "\n".join(msg_lines) + "\n\n🤖 毫秒级盯盘机器人已按上述锁定风控线实时护航。"
+        else:
+            desp = f"### 📋 同花顺实盘持仓已全部清仓（当前空仓 0 只）\n\n{bal_desc}🤖 盯盘机器人进入空仓待命状态。"
+        
+        notifier.send_multichannel_notification(f"📋【持仓与资金同步完成】当前活跃持仓 {len(holdings)} 只", desp)
+    except Exception as ne:
+        print(f"[提示] 同步通知推送异常: {ne}")
 
     return True
 
 
 if __name__ == '__main__':
-    sync_now()
+    if len(sys.argv) >= 2 and sys.argv[1] == '--funds':
+        import config
+        tot_val = float(sys.argv[2])
+        cash_val = float(sys.argv[3]) if len(sys.argv) >= 4 else None
+        new_b = config.save_account_balance(tot_val, cash_val)
+        print(f"✓ 账户资金已成功保存: 总资产 ¥{new_b['total_assets']:,.2f} | 可用现金 ¥{new_b['available_cash']:,.2f}")
+    elif len(sys.argv) >= 2 and sys.argv[1] == '--prompt':
+        import config
+        curr = config.get_account_balance()
+        print("=" * 60)
+        print("   💰 同花顺实盘浮动资金与可用现金配置器")
+        print(f"   当前总资产: ¥{curr['total_assets']:,.2f} | 当前可用现金: ¥{curr['available_cash']:,.2f}")
+        print("=" * 60)
+        print("提示：若只输入总资产，可用现金将自动扣除当前持仓市值计算得出。")
+        try:
+            val_tot = input(">>> 请输入最新【总资产】(元，直接回车保持不变): ").strip()
+            val_cash = input(">>> 请输入最新【可用现金】(元，直接回车自动计算): ").strip()
+            tot = float(val_tot) if val_tot else None
+            cash = float(val_cash) if val_cash else None
+            if tot is not None or cash is not None:
+                new_bal = config.save_account_balance(tot, cash)
+                print(f"\n🎉 更新成功！\n  • 最新总资产: ¥{new_bal['total_assets']:,.2f}\n  • 最新可用现金: ¥{new_bal['available_cash']:,.2f}")
+            else:
+                print("\n未做任何修改，配置保持原样。")
+        except Exception as e:
+            print(f"\n[错误] 输入格式无效: {e}")
+    else:
+        sync_now()

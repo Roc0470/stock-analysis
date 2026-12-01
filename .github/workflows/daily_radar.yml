@@ -4,11 +4,11 @@ on:
   push:
     branches: [ main ]
   schedule:
-    # 国际标准时间 (UTC) 对应 北京时间 (UTC+8):
-    # UTC 02:15 -> 北京时间 10:15 (周一至周五 早盘巡检与极品狙击)
-    - cron: '15 2 * * 1-5'
-    # UTC 06:30 -> 北京时间 14:30 (周一至周五 尾盘低吸黄金窗口)
-    - cron: '30 6 * * 1-5'
+    # 国际标准时间 (UTC) 对应 北京时间 (UTC+8)，刻意避开 :00/:15/:30 整点队列拥堵：
+    # UTC 01:55 -> 北京时间 09:55 (周一至周五 早盘巡检与极品狙击)
+    - cron: '55 1 * * 1-5'
+    # UTC 06:10 -> 北京时间 14:10 (周一至周五 尾盘低吸黄金窗口)
+    - cron: '10 6 * * 1-5'
   workflow_dispatch: # 支持在手机或网页随时点击手动运行
 
 permissions:
@@ -38,8 +38,10 @@ jobs:
         env:
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
         run: |
-          if [ "${{ github.event.schedule }}" = "15 2 * * 1-5" ]; then
+          if [ "${{ github.event.schedule }}" = "55 1 * * 1-5" ]; then
             python main.py --no-open --morning-sniper
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python main.py --no-open --push-wechat --force-push
           else
             python main.py --no-open --push-wechat
           fi

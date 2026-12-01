@@ -61,7 +61,17 @@ def load_local_portfolio():
     return None
 
 
-def run_pipeline(scan_count=config.SCAN_POOL_COUNT, top_k=config.TOP_RECOMMEND_COUNT, auto_open=True, push_wechat=False, morning_sniper=False):
+def _is_within_push_window(now_dt, is_morning_sniper=False):
+    """校验当前北京时间是否处于合法交易推送窗口，拦截云端队列延迟导致的半夜/休市误推送"""
+    if now_dt.weekday() >= 5:
+        return False
+    hm = now_dt.hour * 100 + now_dt.minute
+    if is_morning_sniper:
+        return 930 <= hm <= 1135
+    return 1300 <= hm <= 1515
+
+
+def run_pipeline(scan_count=config.SCAN_POOL_COUNT, top_k=config.TOP_RECOMMEND_COUNT, auto_open=True, push_wechat=False, morning_sniper=False, force_push=False):
     now_dt = datetime.now(BEIJING_TZ)
     report_time_str = now_dt.strftime("%Y年%m月%d日 %H:%M")
 
@@ -181,8 +191,10 @@ def run_pipeline(scan_count=config.SCAN_POOL_COUNT, top_k=config.TOP_RECOMMEND_C
     safe_print(f"📄 本地报告路径: {html_file}")
     safe_print("=" * 70)
 
-    # 早盘 10:15 狙击手模式 (--morning-sniper)：无论是否满足极品开仓，100% 向微信推送闭环反馈（区分开仓信号、巡检观望、冰点熔断）
-    if morning_sniper:
+    # 早盘 10:15 狙击手模式 (--morning-sniper) 或 尾盘推送 (--push-wechat) 前，校验是否在交易时间窗口内
+    if (morning_sniper or push_wechat) and not force_push and not _is_within_push_window(now_dt, is_morning_sniper=morning_sniper):
+        safe_print(f"⏰ 当前时间 {now_dt.strftime('%H:%M')} 非有效交易推送窗口，自动拦截过期飞书推送（防止云端队列延迟或补跑半夜打扰）。")
+    elif morning_sniper:
         up_idx_cnt = sum(1 for idx in indices if idx['change_pct'] > 0)
         sh_up = any(idx['code'] == '000001' and idx['change_pct'] >= 0 for idx in indices)
         min_sc = getattr(config, 'MORNING_SNIPER_MIN_SCORE', 90.0)
@@ -250,10 +262,12 @@ if __name__ == '__main__':
     should_open = '--no-open' not in sys.argv
     should_push = '--push-wechat' in sys.argv
     is_sniper = '--morning-sniper' in sys.argv
+    is_force_push = '--force-push' in sys.argv
     run_pipeline(
         scan_count=getattr(config, 'SCAN_STEP_COUNT', 400),
         top_k=config.TOP_RECOMMEND_COUNT,
         auto_open=should_open,
         push_wechat=should_push,
-        morning_sniper=is_sniper
+        morning_sniper=is_sniper,
+        force_push=is_force_push
     )

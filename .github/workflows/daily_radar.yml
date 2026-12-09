@@ -1,15 +1,17 @@
 name: A-Share Daily Quant Radar
 
 on:
-  push:
-    branches: [ main ]
-  schedule:
-    # 国际标准时间 (UTC) 对应 北京时间 (UTC+8)，刻意避开 :00/:15/:30 整点队列拥堵：
-    # UTC 01:55 -> 北京时间 09:55 (周一至周五 早盘巡检与极品狙击)
-    - cron: '55 1 * * 1-5'
-    # UTC 06:10 -> 北京时间 14:10 (周一至周五 尾盘低吸黄金窗口)
-    - cron: '10 6 * * 1-5'
-  workflow_dispatch: # 支持在手机或网页随时点击手动运行
+  workflow_dispatch: # 由 N1 软路由准点 API 秒级触发（也可在手机/网页手动运行）
+    inputs:
+      mode:
+        description: '运行模式 (morning=早盘10:15巡检 / afternoon=尾盘14:30严选 / test=强制推送测试)'
+        required: false
+        default: 'afternoon'
+        type: choice
+        options:
+          - afternoon
+          - morning
+          - test
 
 permissions:
   contents: write
@@ -38,9 +40,10 @@ jobs:
         env:
           FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
         run: |
-          if [ "${{ github.event.schedule }}" = "55 1 * * 1-5" ]; then
+          MODE="${{ github.event.inputs.mode }}"
+          if [ "$MODE" = "morning" ]; then
             python main.py --no-open --morning-sniper
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          elif [ "$MODE" = "test" ]; then
             python main.py --no-open --push-wechat --force-push
           else
             python main.py --no-open --push-wechat

@@ -15,3 +15,4 @@ reports/*.pdf
 account_balance.json
 closed_positions.json
 data_cache/
+n1_cron_lines.txt

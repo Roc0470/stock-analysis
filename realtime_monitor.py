@@ -412,14 +412,18 @@ class RealTimeMonitor:
                         gain_pct = round((cur_p - pre_p) / pre_p * 100, 2) if pre_p > 0 else 0
                         cost = float(h.get('cost', 0))
                         shares = int(h.get('shares', 0))
-                        profit_rmb = round((cur_p - cost) * shares, 1)
-                        profit_pct = round((cur_p - cost) / cost * 100, 2) if cost > 0 else 0
+                        mkt_val = cur_p * shares
+                        # 扣除预估卖出税费（印花税 0.05% + 卖出佣金 max(5.0, 万2.5)），对齐券商参考盈亏口径
+                        est_sell_fee = mkt_val * 0.0005 + max(5.0, mkt_val * 0.00025) if mkt_val > 0 else 0.0
+                        profit_rmb = round((cur_p - cost) * shares - est_sell_fee, 2)
+                        profit_pct = round(profit_rmb / (cost * shares) * 100, 2) if cost > 0 and shares > 0 else 0
                         holdings_summary.append({
                             'name': h.get('name', '未知'),
                             'code': h.get('code', ''),
                             'shares': shares,
                             'cost': cost,
                             'close': cur_p,
+                            'mkt_val': round(mkt_val, 2),
                             'day_pct': gain_pct,
                             'profit_rmb': profit_rmb,
                             'profit_pct': profit_pct,
@@ -428,11 +432,29 @@ class RealTimeMonitor:
                         })
 
             # 4. 构建富文本卡片
+            bal = config.get_account_balance()
+            tot_mkt_val = round(sum(hs['mkt_val'] for hs in holdings_summary), 2)
+            tot_float_pnl = round(sum(hs['profit_rmb'] for hs in holdings_summary), 2)
+            avail_cash = round(bal.get('available_cash', 0.0), 2)
+            dyn_assets = round(tot_mkt_val + avail_cash, 2) if (tot_mkt_val + avail_cash) > 0 else bal.get('total_assets', 0.0)
+            pos_ratio = round(tot_mkt_val / dyn_assets * 100, 1) if dyn_assets > 0 else 0.0
+
             title = f"📊【A股收盘复盘战报】{today_str} 全维度实战归因与次日预案"
             lines = [
                 f"### 📊 A股实盘全维度收盘战报 ({today_str})\n",
-                f"---\n#### 🌐 一、 大盘与两市情绪速览",
+                f"---\n#### 🧾 账户资产与收益总账",
+                f"- **账户总资产**：`¥{dyn_assets:,.2f}` | **可用现金**：`¥{avail_cash:,.2f}`",
+                f"- **股票总市值**：`¥{tot_mkt_val:,.2f}`（仓位 **{pos_ratio:.1f}%**）| **持仓参考盈亏**：**{tot_float_pnl:+.2f} 元**",
             ]
+            if all_closed:
+                total_win_rmb = sum(c.get('profit_rmb', 0) for c in all_closed)
+                win_count = sum(1 for c in all_closed if c.get('profit_rmb', 0) > 0)
+                win_rate = win_count / len(all_closed) * 100 if all_closed else 0
+                lines.append(f"- **已清仓累计战绩**：交割 **{len(all_closed)}** 笔 | 胜率 **{win_rate:.0f}%** | 净落袋 **{total_win_rmb:+.2f} 元**\n")
+            else:
+                lines.append("")
+
+            lines.append("---\n#### 🌐 一、 大盘与两市情绪速览")
             if sh_data and cy_data:
                 lines.append(f"- **上证指数**：`{sh_data['cur']:.2f}` ({sh_data['pct']:+.2f}%) | 成交 {sh_data['amt']:.0f} 亿")
                 lines.append(f"- **创业板指**：`{cy_data['cur']:.2f}` ({cy_data['pct']:+.2f}%) | 成交 {cy_data['amt']:.0f} 亿")

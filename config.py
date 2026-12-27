@@ -129,8 +129,9 @@ STRICT_MIN_RSI6 = 62.0            # RSI6 >= 62
 
 # 6.2 V3.1+ 双轨真实映射：短线第一阻力 + 动态单向棘轮移动锁利
 INIT_STOP_ATR_MULT = 1.8          # 初始止损 = max(成本*0.952, 成本-1.8*ATR)
-BREAKEVEN_TRIGGER_PCT = 5.5       # 最高浮盈满 +5.5% 提至成本+0.8% 保本线 (避免假回踩扫出)
+BREAKEVEN_TRIGGER_PCT = 4.0       # V3.2 下调弱市保本门槛：最高浮盈满 +4.0% 即提至成本+0.8% 保本线
 BREAKEVEN_STOP_RATIO = 1.008      # 保本线 = 成本 * 1.008 (覆盖佣金印花税)
+TIME_STOP_TRADING_DAYS = 5        # V3.2 短线时间止损：持有满5个交易日仍未盈利且破5日线即预警撤退
 TRAIL_TRIGGER_PCT = 6.5           # 最高浮盈满 +6.5% 启动高敏捷最高水位追踪锁利
 TRAIL_PULLBACK_RATIO = 0.960      # 追踪止损 = 最高价 * 0.960 (回撤 4.0% 锁利清仓)
 RESISTANCE_ATR_MULT = 2.2         # 短线第一阻力位 = 突破箱体等高/2.2倍ATR (落在 +6.5%~+10.5%，贴近盘面不画大饼)

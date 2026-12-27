@@ -167,6 +167,7 @@ def parse_ths_table(text, existing_map=None, zero_closed_out=None):
                     take_profit = float(old.get('take_profit', round(max(cost * 1.08, market_p * 1.05), 2)))
                     highest_price = round(max(float(old.get('highest_price', 0.0)), market_p, cost), 2)
                     warn_pullback = float(old.get('warn_pullback', 2.5))
+                    buy_date = old.get('buy_date', now_str[:10])
                     sync_tag = "继承既有风控"
                 else:
                     # 【首次新买入持仓】：自动拉取 60日 K 线测算 ATR(14) 初始科学止盈止损
@@ -180,6 +181,7 @@ def parse_ths_table(text, existing_map=None, zero_closed_out=None):
                     stop_loss, take_profit = strategy_cls.calc_initial_atr_stops(df_kline, cost, market_p)
                     highest_price = round(max(cost, market_p), 2)
                     warn_pullback = 2.5
+                    buy_date = now_str[:10]
                     sync_tag = "新仓ATR定锚"
 
                 holdings.append({
@@ -193,6 +195,7 @@ def parse_ths_table(text, existing_map=None, zero_closed_out=None):
                     'stop_loss': stop_loss,
                     'take_profit': take_profit,
                     'warn_pullback': warn_pullback,
+                    'buy_date': buy_date,
                     'sync_mode': sync_tag,
                     'updated_at': now_str
                 })

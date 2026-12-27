@@ -147,6 +147,21 @@ class ShortTermTrendStrategy:
         up_count = sum(1 for idx in indices if idx['change_pct'] > 0)
         sh_idx = next((idx for idx in indices if idx.get('code') == '000001'), None)
         sh_pct = sh_idx['change_pct'] if sh_idx else 0.0
+        sh_point = float(sh_idx.get('point', 0.0)) if sh_idx else 0.0
+        sh_ma20 = float(sh_idx.get('ma20', 0.0)) if sh_idx and sh_idx.get('ma20') else 0.0
+
+        # V3.2 大盘中期趋势总闸门：上证指数跌破 20 日均线时，强制封顶 45℃（不建议开新仓），严防阴跌慢刀子割肉
+        if sh_ma20 > 0 and sh_point > 0 and sh_point < sh_ma20:
+            return {
+                "temp_score": 45,
+                "can_buy": False,
+                "status": "大盘破20日线 · 空头阴跌防守",
+                "action_tag": f"🔴 不建议买（上证 {sh_point:.0f} 跌破20日线 {sh_ma20:.0f}，严禁逆势开新仓）",
+                "position_cap": "≤2 成或空仓",
+                "advice": f"上证指数已跌破 20 日生命线（{sh_ma20:.2f}），市场处于阴跌防守通道。管住双手空仓观望，等大盘重新放量站回 20 日线再动手。",
+                "color": "#10b981",
+                "bg_badge": "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"
+            }
 
         if up_count >= 3 and sh_pct >= 0.5:
             return {
@@ -277,6 +292,24 @@ class ShortTermTrendStrategy:
             ma20 = round(float(curr['ma20']), 2)
             macd_bull = bool(curr['dif'] >= curr['dea'])
 
+        # V3.2 计算持有交易日数（用于 5 日超时滞涨止损提醒，避免短线拖成温水煮青蛙）
+        hold_trading_days = 0
+        buy_date_str = str(holding.get('buy_date', '') or '').strip()[:10]
+        if buy_date_str:
+            try:
+                from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+                b_dt = _dt.strptime(buy_date_str, "%Y-%m-%d").date()
+                today_d = _dt.now(_tz(_td(hours=8))).date()
+                if today_d > b_dt:
+                    cur_d = b_dt + _td(days=1)
+                    while cur_d <= today_d:
+                        if cur_d.weekday() < 5:
+                            hold_trading_days += 1
+                        cur_d += _td(days=1)
+            except Exception:
+                hold_trading_days = 0
+        time_stop_days = getattr(config, 'TIME_STOP_TRADING_DAYS', 5)
+
         # 综合状态与操作建议判定
         if stop_loss > 0 and price <= stop_loss:
             badge = "🚨 破位警报 · 建议清仓"
@@ -293,6 +326,10 @@ class ShortTermTrendStrategy:
             else:
                 act = f"持仓 {shares} 股(<{split_shares_thresh}股)：建议在同花顺一笔全清（立省 5 元拆单佣金），锁定全部战果"
             advice = f"现价 ¥{price:.2f} 已触及短线第一阻力位 ¥{take_profit:.2f}！{act}。"
+        elif hold_trading_days >= time_stop_days and profit_pct < 2.0 and ma5 and price < ma5:
+            badge = "⏳ 超时滞涨 · 建议主动撤退"
+            level = "warn"
+            advice = f"已持有 {hold_trading_days} 个交易日仍未脱离成本区（浮盈 {profit_pct:+.2f}%）且位于 5 日线(¥{ma5:.2f})下方，触发 V3.2 短线 {time_stop_days} 日时间止损！建议逢反抽主动平仓收回现金，避免继续温水煮青蛙。"
         elif ma20 and price < ma20:
             badge = "⚠️ 跌破20日线 · 严密防守"
             level = "warn"
@@ -371,7 +408,8 @@ class ShortTermTrendStrategy:
 
         gain_5d = (close - prev5['close']) / prev5['close'] * 100
         bias_20 = (close - ma20) / ma20 * 100
-        if gain_5d > 22.0 or bias_20 > 15.5:
+        # V3.2 严控高位追高：5日累计涨幅 <= 12%、20日乖离 <= 10%，杜绝连涨3~4天高位接盘
+        if gain_5d > 12.0 or bias_20 > 10.0:
             return None
 
         # ================= 第三层：多因子连续评分模型 (满分 100) =================

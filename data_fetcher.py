@@ -80,6 +80,15 @@ class AShareDataFetcher:
                         'change_pct': change_pct,
                         'amount_yi': amount_yi
                     })
+            # V3.2 补充上证指数 20 日均线（大盘中期趋势总闸门，防阴跌慢刀子割肉）
+            sh_idx = next((idx for idx in indices if idx.get('code') == '000001'), None)
+            if sh_idx is not None:
+                try:
+                    df_sh = self.get_stock_kline('sh000001', days=25)
+                    if df_sh is not None and len(df_sh) >= 20:
+                        sh_idx['ma20'] = round(float(df_sh['close'].astype(float).tail(20).mean()), 2)
+                except Exception:
+                    pass
         except Exception as e:
             print(f"[警告] 获取大盘指数失败: {e}")
         return indices
